@@ -50,7 +50,7 @@
     "@ai-sdk/gateway": "4.0.14",
     "@anthropic-ai/sdk": "0.133.0",
     "@auth/core": "0.41.3",
-    "@convex-dev/auth": "0.0.94",
+    "@convex-dev/auth": "0.0.95",
     "@types/web-push": "3.6.4",
     "ai": "7.0.18",
     "clsx": "2.1.1",
@@ -61,7 +61,7 @@
     "nanoid": "5.1.16",
     "react": "19.2.7",
     "react-dom": "19.2.7",
-    "react-router-dom": "7.18.4",
+    "react-router-dom": "7.18.5",
     "tailwind-merge": "3.6.0",
     "web-push": "3.6.7"
   },
@@ -97,7 +97,7 @@
     "zod": "4.6.7"
   },
   "overrides": {
-    "ws": "8.21.0",
+    "ws": "8.23.1",
     "brace-expansion@^5.0.0": "5.0.12",
     "fast-uri": "3.1.8",
     "postcss": "8.5.23"

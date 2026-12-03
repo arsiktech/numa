@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "dependencies": {
     "@bacons/apple-targets": "^5.0.0",
-    "@convex-dev/auth": "^0.0.94",
+    "@convex-dev/auth": "^0.0.95",
     "@expo-google-fonts/jetbrains-mono": "^0.4.1",
     "@expo-google-fonts/manrope": "^0.4.2",
     "@expo/ui": "~57.0.22",
@@ -83,6 +83,9 @@
       "@expo/plist": {
         "@xmldom/xmldom": "0.8.15"
       }
+    },
+    "convex": {
+      "ws": "8.23.1"
     }
   }
 }
