@@ -57,3 +57,26 @@ it("blocks duplicate clicks and retries the exact same intent after failure", as
   await waitFor(() => expect(mocks.close).toHaveBeenCalledOnce());
   expect(mocks.create.mock.calls[1]).toEqual(mocks.create.mock.calls[0]);
 });
+
+it("locks submitted holding fields and permits dismissal again after failure", async () => {
+  let reject!: (reason: Error) => void;
+  mocks.create.mockImplementationOnce(() => new Promise((_resolve, fail) => {
+    reject = fail;
+  }));
+  render(<AddHoldingDialog open onClose={mocks.close} />);
+  fill();
+  fireEvent.click(screen.getByRole("button", { name: "Add holding" }));
+
+  const close = screen.getByRole("button", { name: "Close" });
+  const quantity = screen.getByRole("textbox", { name: "Quantity" });
+  expect(close, "A pending holding save must disable Close").toBeDisabled();
+  fireEvent.keyDown(close, { key: "Escape" });
+  expect(mocks.close, "A pending holding save must block Escape").not.toHaveBeenCalled();
+
+  reject(new Error("Connection interrupted"));
+  await screen.findByRole("alert");
+  expect(quantity, "A failed holding save must keep the original intent locked for retry").toBeDisabled();
+  expect(close, "A failed holding save must re-enable Close").toBeEnabled();
+  fireEvent.keyDown(close, { key: "Escape" });
+  expect(mocks.close).toHaveBeenCalledOnce();
+});
