@@ -15,6 +15,17 @@ and uses an isolated backend for the [rendered journeys](apps/numa/e2e/README.md
 - [Pulse design system](docs/rebuild/DESIGN.md)
 - [Expo release guide](docs/rebuild/RELEASE.md)
 
+## Money and access rules
+
+- Splits and ownership use basis points (`10000` is 100 percent). The server
+  validates participant uniqueness and membership and that custom splits total
+  `10000`. Shared pods are single-currency; the server does no FX.
+- Owners manage structure (invites, members, groups); editors create, update
+  and delete finance and pod activity; viewers read. Pod members update only
+  their own card metadata where the server allows it.
+- Shared mode blocks personal surfaces (money, wealth), including direct routes.
+- This public repo is a snapshot; personal details are replaced with examples.
+
 ## Legacy web development
 
 The Vite web app lives in `src/`. Install the Node version declared in
@@ -46,8 +57,9 @@ typecheck with
 
 For the legacy holding form, transaction entry and wealth snapshots, run
 `node scripts/preview-experience.mjs` and open <http://127.0.0.1:5174>.
-The fictional-data preview exercises save states with local stubs. Keep its
-auth and service substitutions isolated from the product. For rendered UI
+The fictional-data preview exercises save states with local stubs. Never turn
+it into a production auth bypass: keep its auth and service substitutions out
+of the app entrypoint and the Vercel build. For rendered UI
 checks, exercise the affected journey at desktop and mobile widths, in light
 and dark themes, and with enlarged text. Keep the primary action reachable on
 quick forms, check compact labels for unintended wrapping, and preserve
@@ -55,7 +67,7 @@ scrolling, keyboard focus and reduced motion.
 The transaction-entry parser is deterministic. Review copy should describe
 what it parsed without assigning confidence scores.
 
-For authenticated web QA, use a dedicated QA identity or opt in to disposable
+For authenticated web QA, never use a human account: use a dedicated QA identity or opt in to disposable
 signup with `NUMA_E2E_CREATE_QA_ACCOUNT=1 npm run test:ui:auth` against a
 verified DEV target. Confirm any reused Playwright server belongs to the
 intended checkout and report which journeys skipped. Fixture and simulator
@@ -65,7 +77,8 @@ acceptance require evidence from those targets.
 ## Deployment and project history
 
 See [legacy deployment](DEPLOYMENT.md) for target pairing and live checks.
-`build:vercel` can deploy Convex. Production deploys, environment changes,
+`build:vercel` deploys Convex when `CONVEX_DEPLOY_KEY` is set, so it is not a
+local build substitute. Production deploys, environment changes,
 migrations and data writes require explicit authorization for the action.
 Verify release and deployment status at the intended target.
 
