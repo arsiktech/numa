@@ -1,7 +1,7 @@
 # Numa v1 — feature inventory (reference for v2 design)
 
 Historical inventory only; the old APIs and sample bootstrap below are not
-current implementation instructions. See [the runtime map](../agent-memory/architecture.md).
+current implementation instructions. See the [README](../../README.md) for the current app.
 
 Generated from a deep read of v1 code on 2026-05-12. Used to make sure v2 covers everything v1 promised and to flag what was stubbed.
 

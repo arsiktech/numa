@@ -1,10 +1,7 @@
 # Numa v2 — Architecture
 
 Historical v1-to-v2 proposal. Library versions, proposed schemas, and sequencing
-below describe that transition, not current requirements. Use
-[the runtime map](../agent-memory/architecture.md) and
-the [README](../../README.md) for
-current work.
+below describe that transition, not current requirements. The [README](../../README.md) links to the current app.
 
 Branch: `numa-v2`. Baseline `v0.1.0-mvp` kept intact on `codex/numa-mvp`.
 
