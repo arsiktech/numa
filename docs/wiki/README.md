@@ -3,9 +3,7 @@
 Generated from local checkout `5ab39d4acec976dbf149b7f7e6f207a8e7ec0514` on 2026-07-06.
 
 This is a historical code map, not standing agent instructions or release
-evidence. Current guidance is in the root README, the
-[runtime map](../agent-memory/architecture.md), and
-[workflows](../agent-memory/workflows.md). Confirm module details in source.
+evidence. The [root README](../../README.md) links to current setup and verification.
 
 Numa is a cloud-first money app: a Vite + React SPA backed by Convex Auth and Convex data, with Vercel functions for AI, receipt parsing, market/FX data, push, and webhook ingest. The product has three user modes: `light`, `advanced`, and `shared`; `/pod` is the mobile-first shared-money surface and should not leak personal wealth UI into shared mode.
 
@@ -50,8 +48,8 @@ See [architecture.md](architecture.md) for diagrams and data flow.
 
 ## Build And Test Commands
 
-See [development workflows](../agent-memory/workflows.md) for current setup,
-check selection, and authenticated QA requirements.
+See [legacy web verification](../../README.md#verification) for current checks
+and authenticated QA requirements.
 
 ## Unknowns And Risky Areas
 

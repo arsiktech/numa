@@ -4,8 +4,7 @@ Production: **<https://numa-ecru.vercel.app>**
 GitHub: <https://github.com/arsiktech/numa>
 Default branch: `main`
 
-> For architecture + conventions, see [the runtime map](docs/agent-memory/architecture.md). This file
-> covers only how the deploy pipeline is wired.
+> For local setup, see the [README](README.md#legacy-web-development).
 
 ---
 

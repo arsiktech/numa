@@ -1,85 +1,74 @@
 # Numa Pro
 
-> This public repository is a snapshot of Numa Pro's private development repository. Commit history, issues, pull requests and internal agent notes are not included, and personal details were replaced with examples (for instance `support@example.com`).
+Personal capital for spending, multi-currency cash flow, net worth, goals,
+holdings, read-only public wallets, and AI drafts grounded in portfolio data.
+Numa Shared has its own release lane. Pro retains shared-pod compatibility.
 
-Personal capital: spending, multi-currency cashflow, net worth, goals, holdings,
-read-only public wallets, and AI drafts grounded in portfolio data. Numa Shared
-is a separate product and release lane; Pro retains its existing shared-pod
-compatibility features.
+## Expo app
 
-## Current app and verification
+[Expo setup and checks](apps/numa/README.md) cover iOS, Android and web.
+[App CI](.github/workflows/ci.yml) runs separately from the legacy web checks
+and uses an isolated backend for the [rendered journeys](apps/numa/e2e/README.md).
+[Native demo journeys](.github/workflows/ios-sim.yml) run in the simulator.
 
-The current rebuild app is Expo in [`apps/numa/`](apps/numa/README.md), for iOS,
-Android and web. The root `src/` web app and `ios/Numa/` SwiftUI app are legacy
-implementations retained until parity. Their setup below is not the Expo setup.
+- [Finance contract](docs/FINANCE-CONTRACT.md)
+- [Pulse design system](docs/rebuild/DESIGN.md)
+- [Expo release guide](docs/rebuild/RELEASE.md)
 
-The [finance contract](docs/FINANCE-CONTRACT.md),
-[Pulse design system](docs/rebuild/DESIGN.md) and
-[rebuild release guide](docs/rebuild/RELEASE.md) define the current contracts.
-Root lint, build and unit tests ignore `apps/`. App changes need the checks in
-[`apps/numa/README.md`](apps/numa/README.md): typecheck, lint, Jest tests and web
-export. [PR CI](.github/workflows/ci.yml) runs those separately and exercises
-[rendered app journeys](apps/numa/e2e/README.md) against an isolated local backend.
-Native demo journeys are a separate [simulator workflow](.github/workflows/ios-sim.yml).
+## Legacy web development
 
-The legacy web origin is <https://numa-ecru.vercel.app>. The older
-[release plan](docs/NUMA-PRO-PUBLIC-RELEASE.md) records its historical lane;
-it is not current rebuild deployment evidence.
-
-## Run the legacy web app locally
-
-Use Node `24.x` (see `package.json`) and the locked dependencies:
+The Vite web app lives in `src/`. Install the Node version declared in
+[`package.json`](package.json), then install the locked dependencies.
 
 ```bash
 npm ci
-# First setup only: copy .env.example to .env.local and configure a DEV target.
 npm run dev
 ```
 
-The app opens at `http://127.0.0.1:5173`. It needs
-`VITE_NUMA_CLOUD_AUTH=1` and a dev `VITE_CONVEX_URL`; provider callbacks also
-use the paired `VITE_CONVEX_SITE_URL`. Keep an existing `.env.local` intact.
-Vite supplies limited dev API fixtures; real serverless API work needs the
-matching API runtime described in [local workflows](docs/agent-memory/workflows.md#local-setup).
+On first setup, copy `.env.example` to `.env.local`. Keep any existing local
+configuration intact. Set `VITE_NUMA_CLOUD_AUTH=1` and pair `VITE_CONVEX_URL`
+and `VITE_CONVEX_SITE_URL` for the same development deployment. Provider
+callbacks use the site URL. Vite serves local API fixtures. To exercise the
+serverless handlers, run `npx vercel dev --listen 3000` with the API configured
+for that same DEV deployment. Apply each route's authorization, CORS, input
+validation and usage limits before provider calls.
 
-## Legacy stack and root checks
+### Verification
 
-- React 19, Vite 8, TypeScript, Tailwind 4; local SVG charts.
-- Convex data and Convex Auth; Vercel functions in `api/`.
-- Legacy SwiftUI client in `ios/Numa/`, bundle `com.arsiktech.numa`.
+Run the affected unit or browser tests for focused changes. Use `npm run verify`
+for legacy web release readiness, changes that cross web runtime boundaries or
+unresolved integration risk. For loading changes, measure cold and warm starts
+and check runtime errors on the affected route. For Convex schema or API
+changes, run `npx convex codegen` against the development deployment and
+typecheck with
+`node node_modules/typescript7/bin/tsc -p convex/tsconfig.json --noEmit`.
+[Legacy SwiftUI setup and checks](ios/Numa/README.md) cover the native client.
 
-```bash
-npm test            # Vitest
-npm run lint        # ESLint
-npm run build       # TypeScript + Vite
-npm run test:ui     # Playwright; authenticated journeys are opt-in
-npm run verify      # lint, build, bundle budget, unit/browser tests, release audit
-```
+For the legacy holding form, transaction entry and wealth snapshots, run
+`node scripts/preview-experience.mjs` and open <http://127.0.0.1:5174>.
+The fictional-data preview exercises save states with local stubs. Keep its
+auth and service substitutions isolated from the product. For rendered UI
+checks, exercise the affected journey at desktop and mobile widths, in light
+and dark themes, and with enlarged text. Keep the primary action reachable on
+quick forms, check compact labels for unintended wrapping, and preserve
+scrolling, keyboard focus and reduced motion.
+The transaction-entry parser is deterministic. Review copy should describe
+what it parsed without assigning confidence scores.
 
-See [workflows](docs/agent-memory/workflows.md) for focused checks, disposable
-dev QA, and the distinction between local and live validation.
+For authenticated web QA, use a dedicated QA identity or opt in to disposable
+signup with `NUMA_E2E_CREATE_QA_ACCOUNT=1 npm run test:ui:auth` against a
+verified DEV target. Confirm any reused Playwright server belongs to the
+intended checkout and report which journeys skipped. Fixture and simulator
+results cover their local scenarios. Authenticated cloud and physical-device
+acceptance require evidence from those targets.
 
-## Change the experience
+## Deployment and project history
 
-Start with [the experience map](docs/agent-memory/experience.md) for the holding
-form, wealth snapshots and native Today. It links the UI, write boundaries,
-tests and important failure states so a new developer or agent can follow one
-change end to end.
+See [legacy deployment](DEPLOYMENT.md) for target pairing and live checks.
+`build:vercel` can deploy Convex. Production deploys, environment changes,
+migrations and data writes require explicit authorization for the action.
+Verify release and deployment status at the intended target.
 
-```bash
-node scripts/preview-experience.mjs
-# http://127.0.0.1:5174 — real components with fictional data and local save stubs
-```
-
-The preview has no cloud client. It exercises pending, failed and queued saves;
-it does not prove authentication, persistence or production behavior.
-
-## Project documentation
-
-- [Architecture](docs/agent-memory/architecture.md) and
-  [conventions](docs/agent-memory/conventions.md): runtime map and domain patterns.
-- [DECISIONS.md](DECISIONS.md) and [ERRORS.md](ERRORS.md): search the relevant
-  entries when a task touches a product constraint or known failure.
-- [Release plan](docs/NUMA-PRO-PUBLIC-RELEASE.md),
-  [deployment](DEPLOYMENT.md), and [native setup](ios/Numa/README.md).
-- [Historical code wiki](docs/wiki/README.md) and [backlog](ROADMAP.md): consult when useful; reconcile against current source.
+- [Legacy release record](docs/NUMA-PRO-PUBLIC-RELEASE.md)
+- [Decision log](DECISIONS.md) and [known failures](ERRORS.md)
+- [Historical code wiki](docs/wiki/README.md) and [backlog](ROADMAP.md)
