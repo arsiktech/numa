@@ -23,7 +23,7 @@ and uses an isolated backend for the [rendered journeys](apps/numa/e2e/README.md
 - Owners manage structure (invites, members, groups); editors create, update
   and delete finance and pod activity; viewers read. Pod members update only
   their own card metadata where the server allows it.
-- Shared mode blocks personal surfaces (money, wealth), including direct routes.
+- Shared mode blocks personal surfaces (money, wealth).
 - This public repo is a snapshot; personal details are replaced with examples.
 
 ## Legacy web development
