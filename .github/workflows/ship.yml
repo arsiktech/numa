@@ -28,6 +28,9 @@ concurrency:
   group: ship-${{ github.ref }}
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
 jobs:
   ship:
     # Drafts are review-only. Forks never receive the Expo token.
