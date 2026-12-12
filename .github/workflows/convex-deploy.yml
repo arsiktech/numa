@@ -18,6 +18,9 @@ concurrency:
   group: convex-deploy
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
 jobs:
   dev:
     runs-on: ubuntu-latest

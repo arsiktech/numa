@@ -16,6 +16,9 @@ concurrency:
   group: convex-deploy
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
 jobs:
   backfill:
     runs-on: ubuntu-latest
