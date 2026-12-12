@@ -9,7 +9,7 @@
     "@expo-google-fonts/manrope": "^0.4.2",
     "@expo/ui": "~57.0.22",
     "@types/jest": "29.5.14",
-    "convex": "^1.42.1",
+    "convex": "^1.51.2",
     "eslint-config-expo": "~57.0.2",
     "expo": "~57.0.27",
     "expo-apple-authentication": "~57.0.2",
@@ -83,9 +83,6 @@
       "@expo/plist": {
         "@xmldom/xmldom": "0.8.15"
       }
-    },
-    "convex": {
-      "ws": "8.23.1"
     }
   }
 }
