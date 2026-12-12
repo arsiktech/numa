@@ -4,12 +4,12 @@
   "version": "1.0.0",
   "dependencies": {
     "@bacons/apple-targets": "^5.0.0",
-    "@convex-dev/auth": "^0.0.95",
+    "@convex-dev/auth": "^0.0.100",
     "@expo-google-fonts/jetbrains-mono": "^0.4.1",
     "@expo-google-fonts/manrope": "^0.4.2",
     "@expo/ui": "~57.0.22",
     "@types/jest": "29.5.14",
-    "convex": "^1.42.1",
+    "convex": "^1.51.2",
     "eslint-config-expo": "~57.0.2",
     "expo": "~57.0.27",
     "expo-apple-authentication": "~57.0.2",
@@ -85,7 +85,7 @@
       }
     },
     "convex": {
-      "ws": "8.23.1"
+      "ws": "8.23.2"
     }
   }
 }
