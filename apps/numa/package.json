@@ -83,6 +83,9 @@
       "@expo/plist": {
         "@xmldom/xmldom": "0.8.15"
       }
+    },
+    "convex": {
+      "ws": "8.23.2"
     }
   }
 }
