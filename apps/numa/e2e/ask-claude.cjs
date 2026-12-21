@@ -13,7 +13,7 @@ const env = (...args) => execFileSync('npx', ['convex', 'env', ...args], { cwd: 
 const requests = [];
 const yesterday = (() => { const d = new Date(Date.now() - 86400000); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })();
 const tool = (id, input) => ({ type: 'tool_use', id, name: 'propose_entry', input: { kind: 'expense', name: '', amount: null, currency: null, date: null, category: null, asset_kind: null, debt_kind: null, holding_kind: null, symbol: null, quantity: null, holding_mode: null, ...input } });
-const message = (content, stop) => ({ id: 'msg_test', type: 'message', role: 'assistant', model: 'claude-opus-5-5', content, stop_reason: stop, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 10 } });
+const message = (content, stop) => ({ id: 'msg_test', type: 'message', role: 'assistant', model: 'claude-opus-5-6', content, stop_reason: stop, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 10 } });
 
 const server = http.createServer((rq, rs) => {
   let raw = '';
@@ -93,7 +93,7 @@ async function ask(page, text) {
     check('an open question is answered from the person’s numbers', (await page.locator('body').innerText()).includes('You have €4,321 in Main account'));
     const first = requests[0];
     check('the request asks for the right model, fallbacks and a strict tool',
-      first?.body.model === 'claude-opus-5-5' && first.body.fallbacks === 'default' && String(first.headers['anthropic-beta']).includes('server-side-fallback-2026-07-01')
+      first?.body.model === 'claude-opus-5-6' && first.body.fallbacks === 'default' && String(first.headers['anthropic-beta']).includes('server-side-fallback-2026-07-01')
       && first.body.tools?.[0]?.strict === true && first.body.tool_choice?.type === 'auto' && first.body.output_config?.effort === 'low',
       JSON.stringify({ model: first?.body.model, beta: first?.headers['anthropic-beta'], fallbacks: first?.body.fallbacks }));
     check('the context has no email and no record ids', !first.raw.includes(EMAIL) && !first.raw.includes(portfolioId));

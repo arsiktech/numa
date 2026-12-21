@@ -25,7 +25,7 @@ declare const process: { env: Record<string, string | undefined> };
  * entries; nothing is written here. The person saves each draft through the typed mutations.
  */
 
-const DEFAULT_MODEL = "claude-opus-5-5";
+const DEFAULT_MODEL = "claude-opus-5-6";
 const WINDOWS = [
   { route: "ask:hour", windowMs: 3_600_000, limit: 30 },
   { route: "ask:day", windowMs: 86_400_000, limit: 150 },
