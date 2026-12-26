@@ -42,9 +42,29 @@
   Cache-Control: public, max-age=0, stale-while-revalidate=120
 /account-deletion.html
   Cache-Control: public, max-age=0, stale-while-revalidate=120
+/free-tools/net-worth-calculator/
+  Cache-Control: public, max-age=0, stale-while-revalidate=120
+/free-tools/net-worth-calculator/index.html
+  Cache-Control: public, max-age=0, stale-while-revalidate=120
+/compare/monarch-alternative/
+  Cache-Control: public, max-age=0, stale-while-revalidate=120
+/compare/monarch-alternative/index.html
+  Cache-Control: public, max-age=0, stale-while-revalidate=120
+/changelog/
+  Cache-Control: public, max-age=0, stale-while-revalidate=120
+/changelog/index.html
+  Cache-Control: public, max-age=0, stale-while-revalidate=120
+
+/sitemap.xml
+  Content-Type: application/xml; charset=utf-8
+  Cache-Control: public, max-age=3600, stale-while-revalidate=86400
 
 # Same address after every change, so these keep a short lifetime.
 /legal.css
+  Cache-Control: public, max-age=3600, stale-while-revalidate=86400
+/pages.css
+  Cache-Control: public, max-age=3600, stale-while-revalidate=86400
+/free-tools/net-worth-calculator/calculator.js
   Cache-Control: public, max-age=3600, stale-while-revalidate=86400
 /favicon.ico
   Cache-Control: public, max-age=86400

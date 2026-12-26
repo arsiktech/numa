@@ -1,0 +1,404 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="description" content="Numa Pro version history and release notes, generated directly from VERSION_LOG.md." />
+  <meta property="og:title" content="Changelog | Numa Pro" />
+  <meta property="og:description" content="Numa Pro version history and release notes, generated directly from VERSION_LOG.md." />
+  <link rel="canonical" href="https://numaworth.com/changelog/" />
+  <link rel="icon" href="/favicon.ico" />
+  <title>Changelog | Numa Pro</title>
+  <link rel="stylesheet" href="/legal.css" />
+  <link rel="stylesheet" href="/pages.css" />
+</head>
+<body>
+  <header>
+    <a class="brand" href="/">numa PRO</a>
+    <a href="/">Open the app</a>
+  </header>
+
+  <main>
+    <h1>Changelog</h1>
+    <p class="muted">Durable app-version log for Numa. Keep web versions aligned with <code>package.json</code> and the visible sidebar marker. Native iOS entries record their Xcode marketing version and build independently.</p>
+    <p class="muted">Generated directly from <code>VERSION_LOG.md</code> (27 entries).</p>
+
+    <section class="release-list" aria-label="Version history">
+      <article class="release-entry" id="v0-11-2">
+        <div class="release-header">
+          <h2>v0.11.2</h2>
+          <span class="release-date">2026-09-05 (local candidate)</span>
+        </div>
+        <p>The web welcome illustration uses original layered glass around Numa's coin, with bounded pointer/touch movement, a moving highlight, and a spring return. It replaces decorative example amounts with three product icons. Login remains immediately available; no gesture is required. Reduced motion also updates live, and short viewports or enlarged text can scroll to signup and legal links. No new dependencies, backend changes, native changes, or deployment.</p>
+      </article>
+      <article class="release-entry" id="v0-11-1">
+        <div class="release-header">
+          <h2>v0.11.1</h2>
+          <span class="release-date">2026-09-05 (local candidate)</span>
+        </div>
+        <p>Simplifies the public page around spending, goals, and capital. Removes repeated marketing sections, unsupported automatic/live claims, inert mock controls, mandatory palette setup, and the 2.6-second ready countdown. Setup keeps two steps and scrolls for enlarged text and short viewports. Personal Home removes the typing quotation, invented history curve, and default EUR 50,000 income target; income goals still use the user's saved amount. Native income targets follow the same rule, and editing preserves saved cents. Email entry no longer uses delayed autofocus that can interrupt typing. No production deployment or native release is implied by this local web version.</p>
+      </article>
+      <article class="release-entry" id="ios-v1-2-0-build-202608232152">
+        <div class="release-header">
+          <h2>iOS v1.2.0 (build 202608232152)</h2>
+          <span class="release-date">2026-08-23</span>
+        </div>
+        <p>The first production-ready native Numa Pro candidate brings the personal money workspace to <code>com.arsiktech.numa</code>: native sign-in and onboarding, weekly money, transactions, Capital, goals, Shared Pot compatibility, and reviewed Ask Numa, voice, and receipt capture flows against the production-wired Convex/API pair.</p>
+        <p>Release hardening adds account-scoped local caches, bounded AI inputs, one-shot bearer refresh, generation-safe account switching, offline-safe session refresh, idempotent writes, and atomic AI draft confirmation so reviewed capture results cannot be duplicated, silently drift, or bypass audit. The matching Convex and Vercel production contracts must be deployed and smoke-tested before this build is assigned to TestFlight testers.</p>
+      </article>
+      <article class="release-entry" id="v0-11-0">
+        <div class="release-header">
+          <h2>v0.11.0</h2>
+          <span class="release-date">2026-07-09</span>
+        </div>
+        <p>Advanced Capital can now track up to eight read-only public EVM, Solana, and Bitcoin mainnet <code>bc1</code> addresses. A first-class Convex wallet model stores only the public address, settings, and last successful normalized snapshot; Moralis access is server-side behind authenticated wallet ids, atomic per-wallet refresh leases, cache windows, rate limits, and per-user plus deployment-wide token/DeFi budgets. DeFi is explicitly enabled only for a paid provider plan and is called only after an acceptable token result. Tokens, supported DeFi positions, and borrowing roll into Capital as separate gross assets and debts, with an explicit per-wallet switch to prevent double-counting manual holdings. Exact receipt/LP token address matches are reconciled into DeFi once, and large token quantities remain bounded decimal strings instead of losing precision in JavaScript.</p>
+        <p>The Citrus UI adds Track wallet entry points, responsive wallet summaries and token/DeFi detail, partial/stale states, spam-token hiding, secret-phrase rejection before any write, two-step removal, and CSV data export. Snapshot values feed Capital, goals, insights, home movement, and automatic wealth snapshots; a provider failure retains the last good values instead of showing a false zero. No production deployment or environment change is part of this version update.</p>
+      </article>
+      <article class="release-entry" id="v0-10-0">
+        <div class="release-header">
+          <h2>v0.10.0</h2>
+          <span class="release-date">2026-07-02</span>
+        </div>
+        <p>The &quot;realize everything pending&quot; release — three waves in one version.</p>
+        <p><strong>Wave 1 — money-correctness sprint (7 QA fixes):</strong> per-account profile stash (cross-account preference leak closed); transient online write failures re-queue as pending with capped backoff instead of being silently dropped; the four pod <code>add*</code> mutations now run through the idempotent write queue and batch quick-add uses stable content-derived <code>clientMutationId</code>s (a retried batch can't duplicate or lose entries); live market quotes are treated as USD-denominated everywhere (<code>QUOTE_CURRENCY</code> + <code>holdingValueCurrency</code> — invested rollups, holding rows/detail, capital movement, goals, home surfaces), fractional no-quote holdings price at cost instead of half of it; goal contributions use a new atomic <code>assets.adjustBalance</code> server increment (races converge, receipts dedupe) with a visible 13-digit cap instead of silent truncation; buckets/goals totals no longer double-count net-worth goals; settlement parties are keyed by stable party id, so same-name members can't merge balances.</p>
+        <p><strong>Wave 2 — pending features:</strong> Simple mode can finally record <strong>income</strong> (Expense/Income toggle in the add sheet — buckets fill through normal use); History gains <strong>category filter chips</strong> (period-scoped, frequency-ordered); Shared Pot gains <strong>custom % splits</strong> (per-member integer shares with a live 100% meter — exact 10000 bps at the server) and <strong>shareable invite links</strong> (<code>podInvites</code>: SHA-256-hashed one-per-pod codes with a 7-day TTL, owner copy/share/revoke UI, <code>/pod?join=CODE</code> redemption that re-activates tombstoned members instead of duplicating them).</p>
+        <p><strong>Wave 3 — polish + i18n:</strong> European decimal handling in CSV import and text capture; hero amounts scale with <code>clamp()</code> instead of clipping; switch-mode sheet scrolls; Classic palette migrates to Citrus on hydrate; password card stops flashing &quot;unavailable&quot; while loading; MoneyPage rollups memoized; buckets recent-adds sorted/scoped and the dead-end holding CTA hidden; single-event sparkline draws a baseline; shared-mode onboarding asks the pot name (prefills first-run) instead of a weekly-spend picker; ReadyScreen enters local-first; pod leave/delete surface queued-offline state and clear the stored active-pod pointer; <code>useFocusTrap</code> extracted from Dialog and applied to the three hand-rolled sheets; pod leave/delete flow, AddMoneyDialog, and the Buckets page fully localized (en/ru/es, proper Russian plurals).</p>
+      </article>
+      <article class="release-entry" id="v0-9-13">
+        <div class="release-header">
+          <h2>v0.9.13</h2>
+          <span class="release-date">2026-06-24</span>
+        </div>
+        <p>Shared Pot → Add expense: the &quot;Paid by&quot; picker now lists members under their <strong>group headers</strong> (the group's colour dot + name) when the pod has groups, so it's clear who belongs to which side — e.g. the two couples. Flat list when there are no groups; any ungrouped members fall under a &quot;No group&quot; header.</p>
+      </article>
+      <article class="release-entry" id="v0-9-12">
+        <div class="release-header">
+          <h2>v0.9.12</h2>
+          <span class="release-date">2026-06-24</span>
+        </div>
+        <p>Welcome hero gains a third A/B option — <strong>&quot;3D&quot;</strong>: the CSS <code>NumaCoin3D</code> rotating through depth (a real 3D spin + the &quot;n&quot; mark), alongside &quot;Coin&quot; (the photoreal render, floating) and &quot;Orb&quot;. Lets us compare the photoreal-still look vs the 3D spin for the hero. Default stays &quot;Coin&quot;. (The 3D spin/flip is also already live in the loading spinner, goal-reached flip, and contribution celebration.)</p>
+      </article>
+      <article class="release-entry" id="v0-9-11">
+        <div class="release-header">
+          <h2>v0.9.11</h2>
+          <span class="release-date">2026-06-24</span>
+        </div>
+        <p>The brand pipeline is now fully coin-based.</p>
+        <ul>
+          <li>Social og:image (the shared-link preview) regenerated from the coin render + a &quot;Numa&quot; / &quot;Track money.&quot; wordmark lockup (was the old pot+coin master).</li>
+          <li>Rewrote scripts/generate-icons.mjs to isolate the coin from the render sheet and produce every asset (in-app logo sources, PWA/favicon/apple-touch icons, og:image) from it — re-runnable + consistent, so it no longer reverts to the pot+coin master.</li>
+          <li>Removed unreferenced legacy assets (brand-mark.png, hero-icon.png, marketing-render.png).</li>
+        </ul>
+      </article>
+      <article class="release-entry" id="v0-9-10">
+        <div class="release-header">
+          <h2>v0.9.10</h2>
+          <span class="release-date">2026-06-24</span>
+        </div>
+        <p>The photorealistic coin render is now the logo (by request — the actual 3D coin picture, not the CSS approximation):</p>
+        <ul>
+          <li>New <code>public/numa-coin.png</code> (3/4 tilt) + <code>numa-coin-front.png</code> (face), isolated onto transparency from the coin-render sheet (flood-filled the light tile, kept the soft contact shadow). New <code>NumaCoinLogo</code> component renders them.</li>
+          <li>Every static brand mark now uses the render: welcome hero (gentle float), sidebar, landing (header/hero/footer), pod headers, home cards, the pot, and the card watermarks. Favicon + apple-touch + PWA icons regenerated from the coin.</li>
+          <li>The CSS <code>NumaCoin3D</code> stays only where motion needs true 3D rotation — the loading spinner, the goal-reached flip, and the contribution celebration.</li>
+        </ul>
+      </article>
+      <article class="release-entry" id="v0-9-9">
+        <div class="release-header">
+          <h2>v0.9.9</h2>
+          <span class="release-date">2026-06-24</span>
+        </div>
+        <p>Delight: the signature coin celebration. The motion-delight lens of the design diagnostic scored highest but noted the app's best moments had no payoff.</p>
+        <ul>
+          <li>New <code>CoinCelebration</code> (src/components/brand/CoinCelebration.tsx): a brief, tasteful brand beat on a positive money milestone — a flipping NumaCoin3D over a lime burst + expanding ring + a &quot;+ €X&quot; pill, auto-dismissing after ~1.45s, portalled above any dialog, pointer-transparent, reduced-motion safe.</li>
+          <li>Wired to a successful goal/bucket contribution (AddMoneyDialog gained an <code>onCelebrate</code> hook; GoalsPage + Buckets render the flourish). Adding to your savings now feels like a win — the on-theme &quot;growing your money&quot; moment.</li>
+        </ul>
+      </article>
+      <article class="release-entry" id="v0-9-8">
+        <div class="release-header">
+          <h2>v0.9.8</h2>
+          <span class="release-date">2026-06-24</span>
+        </div>
+        <p>The 3D coin is now the ONLY brand mark, app-wide — every flat coin + raster PNG retired.</p>
+        <ul>
+          <li>Replaced every flat <code>NumaCoin</code> + <code>/brand-mark.png</code> with <code>NumaCoin3D</code>: the pod header + pod sidebar, the Simple/Advanced home CTA watermarks, the landing page (header logo, a big floating hero coin, the in-card + footer marks), the gated NumaPage header, and the <code>NumaPot</code> cauldron now cradles the 3D coin.</li>
+          <li>Added an <code>idle</code> (static) mode for logo/watermark placements; deleted the dead flat <code>NumaCoin</code> component.</li>
+        </ul>
+        <p>Design note: the diagnostic's &quot;reclaim lime as a fill accent&quot; is a deliberate direction — the current progress fills are already contrast-correct (lime on dark surfaces, ink on light-lime tracks), so a blind lime-everywhere would <em>reduce</em> legibility. Held for a guided pass.</p>
+        <p>Verified: build, 193 unit tests, eslint clean, 39 E2E green; coins checked live on landing + home + sidebar (light/dark, mobile/desktop).</p>
+      </article>
+      <article class="release-entry" id="v0-9-7">
+        <div class="release-header">
+          <h2>v0.9.7</h2>
+          <span class="release-date">2026-06-24</span>
+        </div>
+        <p>Brand glow-up + welcome A/B, informed by a 6-lens design diagnostic (<code>docs/design/2026-06-24-diagnostic.md</code>).</p>
+        <ul>
+          <li><strong>3D Numa coin</strong> (<code>NumaCoin3D</code>): a real CSS <code>preserve-3d</code> coin — engraved &quot;n&quot; + lime bead, reverse rings, ridged edge — with spin / float / flip / idle modes, tokenised so it tracks palette + dark mode. Now the persistent Sidebar logo (was a flat PNG), the route loader (spins), and the &quot;Goal reached&quot; moment (flips a coin — was a flat gray pill).</li>
+          <li><strong>Welcome A/B</strong>: variant A = the bright, large 3D coin (default); variant B = the original neon aurora orb. A persisted &quot;Coin / Orb&quot; toggle compares them.</li>
+          <li><strong>Tagline</strong>: dropped &quot;Quietly&quot; everywhere → &quot;Track money.&quot; (en/ru/es, <code>&lt;title&gt;</code>, OG/Twitter, icon generator).</li>
+          <li><strong>Language</strong>: confirmed Numa auto-follows the browser/device locale unless the user manually picked one (already correct — no change).</li>
+          <li><strong>A11y</strong>: dark-mode <code>--color-ink-4</code> raised #857f72 → #989183 (3.95:1 → ~4.9:1).</li>
+        </ul>
+        <p>The diagnostic scored the app ~5.7/10 — a strong, well-engineered foundation that under-spends its brand. Top deferred bets: reclaim the lime as a real fill accent (it only survives as button-text today), unify the typography scale (the <code>--text-*</code> tokens are unused; 38 ad-hoc sizes), wire gold-lime into the data viz, and add capture/settlement reward beats.</p>
+      </article>
+      <article class="release-entry" id="v0-9-6">
+        <div class="release-header">
+          <h2>v0.9.6</h2>
+          <span class="release-date">2026-06-24</span>
+        </div>
+        <p>Close-QA pass before the friends launch — PC + mobile sweep plus a multi-agent audit (49 confirmed findings). Fixed the launch-critical set:</p>
+        <ul>
+          <li><strong>Onboarding mode now persists.</strong> Accepting the pre-selected &quot;Advanced&quot; via Continue (without tapping a card) never committed the choice — the cloud kept the signup default <code>light</code>, so users silently reverted to Simple on the next session once the 60s local grace expired. Continue now commits the highlighted selection to the cloud profile (verified: fresh signup → cloud holds advanced).</li>
+          <li><strong>AI fully hidden — no leaks.</strong> &quot;Numa AI&quot; still showed in the desktop sidebar and the mobile bottom nav (dead links → bounce home), and Scan/Voice/AI-chat affordances leaked through the Light add sheet, Universal Capture tabs, the ⌘J shortcut, and the search palette. All gated behind <code>VITE_NUMA_AI_ENABLED</code>; onboarding copy no longer promises AI/receipt-scan.</li>
+          <li><strong>Mobile add-expense fix.</strong> The Light &quot;Add expense&quot; sheet had no scroll region, so the keypad + Save could hide behind the keyboard on short viewports — added a scrollable body with a pinned Save.</li>
+          <li><strong>Money correctness.</strong> Transaction dates stored at UTC midnight showed a day early for users west of UTC (now anchored at local noon — <code>occurredAtFromIsoDate</code>, add + edit); the Advanced Recent panel and holding rows / Top-holdings showed un-converted foreign amounts under the wrong currency symbol (now FX-converted).</li>
+          <li><strong>Onboarding polish.</strong> &quot;$214&quot; theme preview → &quot;€214&quot;.</li>
+        </ul>
+        <p>Deferred to a focused follow-up (<code>docs/qa/2026-06-24-findings.md</code>, 39 items): pod member-exit settlement correctness (needs a tombstone-member model + tests), the profile-pref cross-account replay edge case, write-queue retry semantics, goal add-money lost-update, i18n of newer English-only screens, and polish.</p>
+      </article>
+      <article class="release-entry" id="v0-9-5">
+        <div class="release-header">
+          <h2>v0.9.5</h2>
+          <span class="release-date">2026-06-24</span>
+        </div>
+        <p>Last C-queue items: leave a pot, fund a goal.</p>
+        <ul>
+          <li><strong>Leave a pot (non-owner)</strong> — members who don't own a pot can now leave it from Pot settings (inline two-step confirm), beside the owner's Delete. A self-authorized <code>leaveMoneyPod</code> mutation soft-unlinks the caller from the pot's expenses/settlements and removes their membership; the owner is rejected (delete instead). Mirrors the existing <code>removeMember</code> cleanup.</li>
+          <li><strong>Add a contribution to a goal</strong> — the Buckets &quot;add money&quot; flow is now a shared <code>AddMoneyDialog</code>, surfaced on every Advanced Goals card (mobile + desktop) via an &quot;Add&quot; control. Funds by scope (raise the linked asset, log money-in, or top up a Savings cash account) — never as an expense. Holding-value goals stay read-only.</li>
+        </ul>
+      </article>
+      <article class="release-entry" id="v0-9-4">
+        <div class="release-header">
+          <h2>v0.9.4</h2>
+          <span class="release-date">2026-06-24</span>
+        </div>
+        <p>More C-queue: edit from Home Recent, owner self-assign, week-start.</p>
+        <ul>
+          <li><strong>Edit from Home Recent</strong> — the Home &quot;Recent&quot; rows now deep-link to <code>/money?tx=&lt;id&gt;</code>, opening that transaction's edit dialog directly instead of a detour through History (all three surfaces; the Advanced Recent rows are now links).</li>
+          <li><strong>Owner self-assign to a group</strong> — the Pot-settings group dropdown was hidden on the owner's own row; the owner can now put themselves in a group (Remove stays non-owner-only).</li>
+          <li><strong>Week-start preference (Mon/Sun)</strong> — the weekly period was hard-coded to Monday; added a <code>WeekStartsOn</code> preference + a Settings &quot;Week starts&quot; toggle. period.ts's &quot;week&quot; preset reads it; unit-tested.</li>
+        </ul>
+      </article>
+      <article class="release-entry" id="v0-9-3">
+        <div class="release-header">
+          <h2>v0.9.3</h2>
+          <span class="release-date">2026-06-24</span>
+        </div>
+        <p>Owner can delete a pot.</p>
+        <ul>
+          <li><strong>Delete pot</strong> — <code>deleteMoneyPod</code> was wired in podActions but had no UI caller, so a pot could never be removed. Added an owner-only &quot;Delete pot&quot; control (inline two-step confirm) at the foot of the Pot settings sheet. It soft-unlinks members/expenses/history (never cascades); the pod page already re-resolves the active pot to another (or the create screen), so deleting the active pot is safe. Non-owner &quot;Leave pot&quot; is a follow-up (needs a leaveMoneyPod mutation).</li>
+        </ul>
+      </article>
+      <article class="release-entry" id="v0-9-2">
+        <div class="release-header">
+          <h2>v0.9.2</h2>
+          <span class="release-date">2026-06-24</span>
+        </div>
+        <p>Backlog close-out: a pod fix, holdings editing, and AI hidden until funded.</p>
+        <ul>
+          <li><strong>Pod &quot;People &amp; cards&quot; reachable on mobile</strong> — the loaded mobile pod only opened People via per-member avatars; added a general People button in the header (the previously-failing E2E now passes; full authed suite green).</li>
+          <li><strong>Holdings edit + delete</strong> — <code>AddHoldingDialog</code> is now dual-mode (edit prefilled), and the detail panel gained Edit + an inline two-step Delete, so a typo'd quantity/cost is no longer permanent. New E2E covers create→edit→delete.</li>
+          <li><strong>AI gated off</strong> (<code>VITE_NUMA_AI_ENABLED</code>, off by default) — the AI Gateway has no credits, so the &quot;Ask Numa&quot; assistant + Numa AI tab/route are hidden, a central kill-switch stops any <code>ask-numa</code> trigger from opening the chat, and the woven Advanced affordances (nudge cards, explain links, goal helper, search action) are hidden rather than left dead. Re-enable with the flag + credits.</li>
+        </ul>
+      </article>
+      <article class="release-entry" id="v0-9-1">
+        <div class="release-header">
+          <h2>v0.9.1</h2>
+          <span class="release-date">2026-06-24</span>
+        </div>
+        <p>Wisdom quotes returned to every mode's Home, typed on each visit.</p>
+        <ul>
+          <li><code>QuoteTypewriter</code> is wired back onto every mode's home header — Simple (mobile + desktop), Advanced (mobile + desktop), and the Shared Pot — as a quiet italic line under the greeting. It was orphaned (rendered nowhere).</li>
+          <li>Behaviour changed from one-quote-per-session to a <strong>fresh quote on every mount</strong>: a new line types in on each page transition (Home → History → Home), never repeating the immediately-previous quote. Still instant + static under <code>prefers-reduced-motion</code>, <code>aria-live</code> for screen readers, and a fixed min-height so quote swaps never shift layout.</li>
+          <li>The quote database was rebuilt and rigorously curated (multi-agent pass with WebSearch attribution checks): 95 vetted lines — <strong>en 38, ru 32, es 25</strong> — drawn only from genuinely great minds (Seneca, Marcus Aurelius, Epictetus, Epicurus, Lao Tzu, Confucius, Franklin, Jefferson, Bacon, Emerson, Thoreau, Buffett, Graham, Templeton; Достоевский, Толстой, Пушкин, Чехов, Суворов, Козьма Прутков; Cervantes, Gracián, Quevedo, Machado, Aristóteles). Apocrypha and misattributions were dropped, the Franklin happiness line corrected to its canonical wording, weak folk-proverb filler removed, authors capped ~3.</li>
+        </ul>
+      </article>
+      <article class="release-entry" id="v0-9-0">
+        <div class="release-header">
+          <h2>v0.9.0</h2>
+          <span class="release-date">2026-06-23</span>
+        </div>
+        <p>Brand identity + front-end design pass (multi-agent audit → fix wave).</p>
+        <ul>
+          <li>Brand reconciliation: the app had FIVE competing marks shipping at once (3D pot+coin app icons, a legacy lime-orbit on social/og, the older purple-&quot;N&quot;, a welcome orb, and a stray landing &quot;n+&quot; sticker). Unified on the <strong>pot+coin</strong> mark. <code>assets/brand/numa-app-icon-source.png</code> is now the single master; the orbit + purple-&quot;N&quot; masters moved to <code>assets/brand/_legacy/</code>.</li>
+          <li><code>scripts/generate-icons.mjs</code> repointed to the pot master (it sourced the <em>orbit</em>, so any re-run silently reverted every app icon) and now emits a coin-forward, legible favicon at 16/32px. Regenerated og-image + marketing-render so social shares finally match the installed app.</li>
+          <li>One canonical tagline everywhere — <strong>&quot;Track money. Quietly.&quot;</strong> — across the sidebar wordmark (en/ru/es), <code>&lt;title&gt;</code>/og/twitter meta, and the baked social card. Landing's orphan &quot;n+&quot; lockups replaced with the pot+coin mark.</li>
+          <li>Coin <strong>and</strong> pot as brand objects: <code>NumaCoin</code> palette tokenized (<code>--color-coin-*</code>) and its float-flip bug fixed (the reward coin spun over mid-animation); new <strong><code>NumaPot</code></strong> CSS-3D companion (cauldron + coin), reduced-motion-safe, now the onboarding &quot;ready&quot; moment.</li>
+          <li>Locale default fix: English-primary browsers no longer get a Russian UI (<code>detectAppLocale</code>/<code>detectLocale</code> now honor the primary language).</li>
+          <li>VoiceDialog pulse respects <code>prefers-reduced-motion</code>; capture/voice dialogs gained Escape + focus-restore; AIChat/NumaPage inputs got aria-labels + focus rings; Segmented conveys selection via <code>aria-pressed</code>; AnimatedAmount is tabular by default.</li>
+          <li>New design tokens (scrim, peach/sand/amber/olive ink, on-negative, surface-inverse, member accents, coin palette) replace hard-coded hex/<code>bg-black</code>/<code>bg-white</code>/<code>text-white</code> across ScanDialog, home-light, pod, wealth, money, advanced, and dialog backdrops — light-mode identical, dark mode correct. Primary CTAs moved off <code>bg-ink</code> (dark-mode-unreadable) to <code>--color-cta</code>. <code>--font-mono</code> now points at an actually-loaded face.</li>
+          <li>Mobile Search re-exposed (was unreachable dead code); desktop work surfaces scroll on short laptops instead of clipping.</li>
+          <li>Verified: build, lint (0 errors), bundle 210/215 KB, 188 unit tests, and the authenticated Playwright smoke (the one red pod card-label test is pre-existing, confirmed identical on baseline — the in-flight mobile pod-nav refactor, not this release).</li>
+        </ul>
+      </article>
+      <article class="release-entry" id="v0-8-0">
+        <div class="release-header">
+          <h2>v0.8.0</h2>
+          <span class="release-date">2026-06-12</span>
+        </div>
+        <p>Full-QA release: an 8-agent hands-on sweep (auth/Simple/Advanced/pod/ settings/AI surfaces + code audit + product gaps) found and this release fixes every P2 plus the quick P3s. Highlights:</p>
+        <ul>
+          <li>Date picking works EVERYWHERE now (user-reported): desktop Simple add panel's &quot;Pick date&quot; stub is a real native picker; the mobile keypad sheet gained a date pill (Today/Yesterday/any date) AND an optional note field (no more &quot;Groceries / Groceries&quot; rows); the Advanced dialog pill is a transparent-overlay native input (showPicker-on-clipped-input no longer relied on).</li>
+          <li>Money correctness: &quot;12,50&quot; no longer saves as €1,250 (comma decimals normalized in Simple panel + CSV generic mapper auto-detect); bucket &quot;Add money&quot; no longer logs an EXPENSE (real add-to-bucket flow); pod displays show cents ($42.50, not $43); creating a second goal no longer silently deletes the first (server-side multi-goal fix + Done state).</li>
+          <li>Phantom duplicate &quot;Personal&quot; portfolio in Settings fixed (local seed was concatenated with cloud rows; cloud truth was always one).</li>
+          <li>Simple History now respects the period picker; &quot;at this rate&quot; projection hides for past months; Recurring tab now reachable in Simple mode (and Budgets tab actually reachable at all).</li>
+          <li>Dark-mode contrast: Simple desktop hero, wealth Capital band, pod hero detail — all switched from hardcoded white to cta-ink color-mix.</li>
+          <li>Desktop wealth got asset/liability edit/delete + Snapshot now; flat series no longer draws glued to the chart floor; axis reads &quot;Jun '26&quot;.</li>
+          <li>Pod: action dock portaled to body (contain:layout no longer unpins it), history counts pluralized via Intl.PluralRules (en/ru/es), honest &quot;All history&quot; caption, owner email shown.</li>
+          <li>Trust/robustness: CSV exports neutralize formula injection (OWASP ' prefix); import failures now report partial counts instead of vanishing; account deletion cascade is chunked + self-rescheduling (big accounts can't brick the 7-day purge); cancel-deletion is honest when the purge already ran; recap push targets Light-mode users only, counts calendar-week expenses only, and times out hung sends.</li>
+          <li>AI failures are human now (&quot;Numa AI couldn't answer just now…&quot;, 429 → daily-limit message), failed chat prompts restore into the composer, voice listening times out gracefully.</li>
+          <li>Honesty pass: auto-snapshot copy matches the new monthly-on-open client snapshot; fake &quot;3 insights waiting&quot; badge removed; notifications copy describes only what exists; ru/es labeled &quot;(beta)&quot;; /welcome redirects signed-in visitors home; dialogs got a real focus trap.</li>
+          <li>Verified: 184 unit tests (+17), 16/16 E2E, tsc -b clean, bundle 5.5 KB under budget, every headline fix re-verified hands-on in the browser.</li>
+        </ul>
+      </article>
+      <article class="release-entry" id="v0-7-0">
+        <div class="release-header">
+          <h2>v0.7.0</h2>
+          <span class="release-date">2026-06-11</span>
+        </div>
+        <p>Road-to-1.0 release: Phase 1 trust complete + the retention loop.</p>
+        <ul>
+          <li>Email verification at signup: <code>verify</code> OTP provider on Convex Auth Password (8-digit code, 15 min), full code-entry UI on /welcome with resend countdown, en/ru/es. Env-gated on AUTH_RESEND_KEY — dark until the owner sets the key; then BOTH reset and verification light up. Existing unverified accounts get the code form on next sign-in.</li>
+          <li>Active sessions in Settings → Security: signed-in/expires dates, &quot;This device&quot; badge, &quot;Sign out other devices&quot; (action-side invalidateSessions, current session survives).</li>
+          <li>Account-deletion grace: deleteMyAccount now schedules the cascade purge 7 days out (Convex scheduler, stale-job guard); signing back in shows a cancel banner; <code>*@example.com</code> QA accounts still delete immediately so E2E stays clean. Delete-dialog copy now explains the recovery window.</li>
+          <li>Weekly recap: Sunday 17:00 UTC Convex cron → existing /api/push-send (zero-activity users skipped; deployments without the push secret skip quietly), deep link /?recap=week lands on a new Week-in-review card (spent vs last week, top category, expense count, target progress; hidden until first activity).</li>
+          <li>Recurring in Simple mode: &quot;X lands in N days · amount&quot; quiet line under the weekly hero, mobile + desktop, fed by the already-mounted recurring subscription.</li>
+          <li>Bank CSV import presets: Revolut + N26 (both layout generations) auto-detected, preview-before-commit, generic column mapper for unknown headers, &quot;Into account&quot; picker, per-portfolio preset memory, &quot;;&quot; delimiter + decimal-comma support. 17 new unit tests.</li>
+          <li>PWA install moment: beforeinstallprompt captured at boot, contextual glass banner from the 3rd session (Chromium native prompt / iOS Add-to-Home-Screen hint), permanent dismiss.</li>
+          <li>Verified: 16/16 Playwright E2E (incl. new immediate-delete QA path), full grace-window loop (schedule → banner → cancel) on dev Convex, Revolut preview + Week-in-review card + sessions block + iOS install banner screenshot-verified, 167 unit tests, tsc -b clean (real check — root <code>tsc --noEmit</code> is vacuous in this repo).</li>
+        </ul>
+      </article>
+      <article class="release-entry" id="v0-6-0">
+        <div class="release-header">
+          <h2>v0.6.0</h2>
+          <span class="release-date">2026-06-11</span>
+        </div>
+        <p>Motion language release: one vocabulary, everywhere.</p>
+        <ul>
+          <li>New <code>src/lib/motion.ts</code> is the single source of motion truth (4 eases, 6 duration tiers, shared pageEnter/cardEnter/sheetMotion/backdropMotion/ toastMotion/SPRING_PILL variants, revealDelay() for CSS staggers), mirrored by tokens.css. Before: 11 durations and 7 easings hand-copied across 30+ transition props, 5 backdrop and 3 sheet variants.</li>
+          <li>Every routed page, dialog, sheet, toast and popover now shares the same body language; list rows stagger in (home recents, buckets, pod activity/history, onboarding cards, legal articles).</li>
+          <li>Charts perform: net-worth line + wealth sparkline draw on (1.15s, --ease-draw), area fills fade in late, allocation donut slices pop in sequence. AnimatedAmount now tweens from the currently displayed value on changes instead of recounting from zero.</li>
+          <li>Welcome hero carries the prototype's orb glow + spark pack; landing retimed to tokens; internal links use the View Transitions blur-morph.</li>
+          <li>Removed 12 orphaned keyframes/classes from global.css; un-gated popover animation moved behind a proper reduced-motion-aware class.</li>
+          <li>Verified: chart draw/settle harness, reduced-motion audit (all reveal/ draw elements fully visible with animations off), 5-screen visual tour, 150 unit tests, bundle 11.1 KB under the 215 KB budget.</li>
+          <li>ROADMAP.md added: the full remaining plan to 1.0 (trust, daily-use, ledger completion, growth, observability + design-language backlog).</li>
+        </ul>
+      </article>
+      <article class="release-entry" id="v0-5-0">
+        <div class="release-header">
+          <h2>v0.5.0</h2>
+          <span class="release-date">2026-06-11</span>
+        </div>
+        <p>Release-readiness pass: the four pre-launch gaps closed.</p>
+        <ul>
+          <li>Password reset: full email-OTP flow (8-digit code, 15-min expiry) via Resend, env-gated on AUTH_RESEND_KEY with a capability-flags query so the &quot;Forgot password?&quot; entry point only appears when the deployment can actually send email. Localized en/ru/es. (v0.4.2 and earlier had NO account recovery.)</li>
+          <li>Error monitoring: client crashes (error boundary, window errors, unhandled rejections, route errors) self-report to a capped, deduplicating clientErrors table in Convex — message, stack, sanitized URL, app release. No third-party vendor; viewed in the Convex dashboard.</li>
+          <li>AI spend cap: deployment-wide daily budgets on top of per-user limits (chat 400/day, scan 200/day; NUMA_AI_DAILY_LIMIT_* to tune) so total provider cost is bounded no matter how many accounts exist.</li>
+          <li>Legal pages rewritten to match the real architecture: named processors (Convex eu-west-1, Vercel, Google OAuth, AI Gateway → Anthropic, Resend, Nominatim), GDPR rights mapped to in-app export/delete, retention, contact, last-updated dates.</li>
+          <li>/numa composer is now a real input that opens the chat dialog prefilled (was a non-interactive mockup).</li>
+        </ul>
+      </article>
+      <article class="release-entry" id="v0-4-1">
+        <div class="release-header">
+          <h2>v0.4.1</h2>
+          <span class="release-date">2026-06-11</span>
+        </div>
+        <p>Production walkthrough QA (every surface on a disposable account) found and fixed two issues:</p>
+        <ul>
+          <li>Receipt scan failed with a 502 for signed-in users: /api/parse-receipt sent the system prompt as a system-role message to generateObject (which the AI gateway rejects); it now uses the top-level <code>system</code> param like /api/chat. Both AI routes now log the real error instead of swallowing it.</li>
+          <li>Home (light) showed whole-euro amounts in the Recent list, the Biggest-this-week card, and the vs-last-week delta, contradicting the cents shown in the weekly hero and the History page. These now show cents.</li>
+        </ul>
+        <p>Confirmed healthy in production: all three onboarding modes, money, buckets, wealth with live market quotes, holdings, goals, insights, Numa AI chat (200, grounded in real data), the full shared-pot flow, settings, language switching, and the public pages.</p>
+      </article>
+      <article class="release-entry" id="v0-4-0">
+        <div class="release-header">
+          <h2>v0.4.0</h2>
+          <span class="release-date">2026-06-11</span>
+        </div>
+        <p>Audit-driven hardening and correctness pass.</p>
+        <ul>
+          <li>Security: /api/chat and /api/parse-receipt now require a signed-in user (Authorization: Bearer) and meter per user id; the spoofable User-Agent is gone from anonymous rate-limit identity. convex/auth.ts account-linking helpers are fully typed (no more <code>any</code>).</li>
+          <li>Correctness: shared-pot settlement math lives once in convex/lib/settlementMath.ts; the client preview and the server record import the same code, so they can't drift. New parity/coverage tests pin it.</li>
+          <li>Durability: profile-preference writes survive navigation/reload via a localStorage stash replayed on next mount (was fire-and-forget).</li>
+          <li>Routing: /shared retired to a redirect to /pod (single shared-money route).</li>
+          <li>Performance/guardrails: a 215 KB gzip initial-JS budget is enforced in CI and <code>npm run verify</code>; eslint max-lines ratchet flags god files; nightly authenticated E2E workflow.</li>
+          <li>Polish: settings &quot;current mode&quot; card deduped into one palette-tokenized component (was duplicated and hardcoded to Citrus).</li>
+        </ul>
+      </article>
+      <article class="release-entry" id="v0-3-0">
+        <div class="release-header">
+          <h2>v0.3.0</h2>
+          <span class="release-date">2026-06-10</span>
+        </div>
+        <ul>
+          <li>Landed the in-flight Citrus redesign across home, money, wealth, settings, pod, onboarding, and navigation, plus the new Buckets and advanced Goals/Insights/Numa surfaces.</li>
+          <li>Removed recharts/d3 (415 kB chunk) in favor of hand-rolled SVG charts: monotone area chart with hover tooltip and a two-handle zoom/pan brush, padded allocation donut whose center shows the hovered category. PWA precache dropped ~400 KiB.</li>
+          <li>Made both external font stylesheets non-blocking and injected build-time preconnect hints for the Convex data/auth origins; first contentful paint on the production bundle measures under 100 ms locally.</li>
+          <li>Split ru/es dictionaries into lazily loaded chunks (~53 kB off the entry path for English sessions) with compile-time completeness checking; the pod expense copy and pod page pure helpers moved into tested lib modules.</li>
+          <li>Hardened serving: immutable caching for hashed assets, nosniff/frame/ referrer/permissions headers everywhere, and an enforced Content-Security- Policy on the production host (script-src 'self'; connect limited to Convex, the app itself, and the geocoding provider).</li>
+          <li>Light-mode settings became fully functional: inline name editing, privacy link, import/export, sign out, and account deletion (previously unreachable in light mode); removed dead rows and fake notification state.</li>
+          <li>Honest empty states on the light home (no more &quot;€0 Groceries&quot; placeholder, category emoji now reflects the real top category) and the quick-add sheet no longer pre-fills a demo expense.</li>
+          <li>New-signup onboarding no longer flashes the legacy purple palette: missing profile themeKey now resolves to Citrus everywhere; accounts that chose Classic keep it.</li>
+        </ul>
+      </article>
+      <article class="release-entry" id="v0-2-0">
+        <div class="release-header">
+          <h2>v0.2.0</h2>
+          <span class="release-date">2026-05-29</span>
+        </div>
+        <ul>
+          <li>Added a small in-app version marker in the lower-left sidebar.</li>
+          <li>Started this version log so app changes can be tracked by release version.</li>
+          <li>Added proximity-based dock interactions for sidebar, bottom nav, and mobile floating action clusters.</li>
+          <li>Deferred rare dialogs, search/chat command surfaces, PWA registration, and pod-route personal data fetches to improve perceived startup speed.</li>
+          <li>Memoized shared store selectors so large histories and pod lists do less sorting/filtering work during ordinary rerenders.</li>
+          <li>Rebuilt shared dashboard rearranging around pointer-based fixed drop slots so dragged blocks snap into predetermined cells and the rest of the layout reflows on desktop and touch screens, with saved order reflected in the real DOM/tab order.</li>
+          <li>Fixed mobile shared dashboard rearranging by auto-scrolling during long drags and keeping the mobile Playwright smoke enabled instead of skipped.</li>
+          <li>Fixed family-level shared-pod settlement labels so opposite member transfers between the same two groups are netted before showing who owes whom.</li>
+          <li>Fixed returning-account sign-in so existing users enter the app before the first-run onboarding gate, and route cloud detail fetches by the current page/profile mode to reduce slow startup work.</li>
+          <li>Preserved legacy-safe <code>advanced</code>/classic theme defaults when a returning cloud user is missing a profile row, without changing fresh onboarding defaults.</li>
+          <li>Limited shared-pot bundle hydration to the active pod instead of every pod in the account, and kept the selected pod preference across sessions.</li>
+          <li>Added a shared, minimal Numa loading surface, shimmer skeletons, and dialog loading fallback for route/auth/shared-pot waits and cold-loaded modals.</li>
+          <li>Added baseline password-strength enforcement for email sign-up, password changes, and the Convex Auth password provider.</li>
+          <li>Hardened lazy route asset recovery so stale or failed chunks trigger one controlled reload and then surface a real error instead of hanging forever.</li>
+          <li>Moved route-level asset recovery out of render and into an effect, removing a mobile smoke flake where React Router logged recoverable lazy-import errors.</li>
+          <li>Rejected shared-pod settlement self-transfers at the Convex write boundary so history cannot record a meaningless payback from a member to themselves.</li>
+          <li>Hardened web and mobile covered-group shared expenses so stale participant ids cannot turn another group's personal spend into a self-paid zero-balance entry.</li>
+          <li>Aligned the mobile shared-pod settlement snapshot with the web party-level settlement view so iOS sees grouped counterparties and netted family debt.</li>
+          <li>Added mobile shared-pod settlement create/update/delete mutations so native clients can record partial paybacks through the same safe backend surface that powers web settlements.</li>
+          <li>Pruned cloud portfolio/pod detail caches on auth/profile changes and against the current accessible Convex lists so stale deleted or previous-account pod data cannot leak into UI pickers.</li>
+          <li>Enforced single-currency shared-pod expense and settlement writes at the Convex boundary so mobile backend balances cannot silently add mixed EUR/USD rows without FX conversion.</li>
+          <li>Restored Settings automation/webhook visibility after lazy portfolio-detail fetching by loading portfolio membership details on <code>/settings</code> only.</li>
+          <li>Aligned Settings webhook-token UI permissions with server authorization by checking the current user's membership role instead of any editor in the portfolio.</li>
+          <li>Hardened Import / export so cloud CSV exports and imports fetch their own Convex portfolio/pod bundle instead of silently reading local fallback data when opened from routes that have not hydrated those details.</li>
+          <li>Prevented transient failed queued writes from immediately retriggering the write-queue auto-flush loop without an explicit retry/online recovery step.</li>
+          <li>Added the missing queued replay executor for shared-pod settlement updates and covered it with a focused write-queue test.</li>
+          <li>Routed existing shared-pod edits/deletes through the durable write queue so transient cloud failures do not silently drop expense, settlement, member, group, or pot updates.</li>
+          <li>Fixed cloud transaction edits so clearing category, linked account, notes, or location actually removes the optional field in Convex instead of leaving stale values behind.</li>
+          <li>Applied the same explicit-clear behavior to recurring rules so optional category, account, end date, and notes can be removed reliably.</li>
+          <li>Extended explicit-clear behavior to category, asset, and liability edits so optional emoji, monthly budget, notes, interest rate, and due date fields do not leave stale cloud values behind.</li>
+        </ul>
+      </article>
+    </section>
+
+    <div class="cta-row">
+      <a class="primary" href="/">Open Numa Pro</a>
+      <a href="/free-tools/net-worth-calculator/">Net Worth Calculator</a>
+    </div>
+  </main>
+
+  <footer>
+    <nav aria-label="Information">
+      <a href="/pricing">Pricing</a>
+      <a href="/free-tools/net-worth-calculator/">Net Worth Calculator</a>
+      <a href="/compare/monarch-alternative/">Compare</a>
+      <a href="/changelog/">Changelog</a>
+      <a href="/privacy">Privacy</a>
+      <a href="/terms">Terms</a>
+      <a href="/support">Support</a>
+      <!--email_off--><a href="mailto:support@numaworth.com">Contact support</a><!--/email_off-->
+    </nav>
+    <p><small>Numa Pro is run by Arseny Ovsyannikov, Spain.</small></p>
+  </footer>
+</body>
+</html>

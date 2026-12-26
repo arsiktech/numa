@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="description" content="Calculate your Net Worth in your browser by adding assets and subtracting liabilities. Free, private, no account required." />
+  <meta property="og:title" content="Net Worth Calculator | Numa Pro" />
+  <meta property="og:description" content="Calculate your Net Worth in your browser by adding assets and subtracting liabilities. Free, private, no account required." />
+  <link rel="canonical" href="https://numaworth.com/free-tools/net-worth-calculator/" />
+  <link rel="icon" href="/favicon.ico" />
+  <title>Net Worth Calculator | Numa Pro</title>
+  <link rel="stylesheet" href="/legal.css" />
+  <link rel="stylesheet" href="/pages.css" />
+</head>
+<body>
+  <header>
+    <a class="brand" href="/">numa PRO</a>
+    <a href="/">Open the app</a>
+  </header>
+
+  <main>
+    <h1>Net Worth Calculator</h1>
+    <p class="muted">Free browser calculator. Nothing you type leaves this device.</p>
+
+    <section class="summary-card" aria-label="Net Worth summary">
+      <div class="summary-top">
+        <div>
+          <p class="summary-label">Net Worth</p>
+          <p id="net-worth-total" class="summary-total num" aria-live="polite">€0.00</p>
+        </div>
+        <div class="currency-group">
+          <label for="currency-select">Currency</label>
+          <select id="currency-select" name="currency">
+            <option value="EUR" selected>EUR (€)</option>
+            <option value="USD">USD ($)</option>
+            <option value="GBP">GBP (£)</option>
+            <option value="CHF">CHF</option>
+          </select>
+        </div>
+      </div>
+
+      <dl class="summary-split">
+        <div class="summary-metric">
+          <dt>Total Assets</dt>
+          <dd id="assets-total" class="num">€0.00</dd>
+        </div>
+        <div class="summary-metric">
+          <dt>Total Liabilities</dt>
+          <dd id="liabilities-total" class="num">€0.00</dd>
+        </div>
+      </dl>
+
+      <div class="bar-track" aria-hidden="true">
+        <div id="bar-assets" class="bar-assets" style="width:0%"></div>
+        <div id="bar-liabilities" class="bar-liabilities" style="width:0%"></div>
+      </div>
+
+      <div class="calc-actions">
+        <button id="load-example" type="button" class="btn-secondary">Load sample figures</button>
+        <button id="reset-calc" type="button" class="btn-secondary">Clear all</button>
+      </div>
+      <p id="sample-note" class="sample-note" hidden>Showing fictional sample figures. Edit any line or clear all to enter your own.</p>
+    </section>
+
+    <section class="calc-grid" aria-label="Assets and liabilities inputs">
+      <div class="calc-panel">
+        <h2>Assets</h2>
+        <p class="muted">What you own</p>
+        <div id="assets-rows" class="calc-rows">
+          <div class="calc-row" data-kind="asset">
+            <label for="asset-cash">Cash and checking</label>
+            <input id="asset-cash" class="calc-input amount" type="text" inputmode="decimal" placeholder="0" autocomplete="off" />
+          </div>
+          <div class="calc-row" data-kind="asset">
+            <label for="asset-savings">Savings accounts</label>
+            <input id="asset-savings" class="calc-input amount" type="text" inputmode="decimal" placeholder="0" autocomplete="off" />
+          </div>
+          <div class="calc-row" data-kind="asset">
+            <label for="asset-investments">Investments (stocks, ETFs, funds)</label>
+            <input id="asset-investments" class="calc-input amount" type="text" inputmode="decimal" placeholder="0" autocomplete="off" />
+          </div>
+          <div class="calc-row" data-kind="asset">
+            <label for="asset-crypto">Crypto</label>
+            <input id="asset-crypto" class="calc-input amount" type="text" inputmode="decimal" placeholder="0" autocomplete="off" />
+          </div>
+          <div class="calc-row" data-kind="asset">
+            <label for="asset-property">Property and real estate</label>
+            <input id="asset-property" class="calc-input amount" type="text" inputmode="decimal" placeholder="0" autocomplete="off" />
+          </div>
+          <div class="calc-row" data-kind="asset">
+            <label for="asset-other">Other assets</label>
+            <input id="asset-other" class="calc-input amount" type="text" inputmode="decimal" placeholder="0" autocomplete="off" />
+          </div>
+        </div>
+        <div class="calc-panel-footer">
+          <button id="add-asset" type="button" class="btn-secondary">+ Add asset</button>
+        </div>
+      </div>
+
+      <div class="calc-panel">
+        <h2>Liabilities</h2>
+        <p class="muted">What you owe</p>
+        <div id="liabilities-rows" class="calc-rows">
+          <div class="calc-row" data-kind="liability">
+            <label for="liability-mortgage">Mortgage</label>
+            <input id="liability-mortgage" class="calc-input amount" type="text" inputmode="decimal" placeholder="0" autocomplete="off" />
+          </div>
+          <div class="calc-row" data-kind="liability">
+            <label for="liability-cards">Credit card balances</label>
+            <input id="liability-cards" class="calc-input amount" type="text" inputmode="decimal" placeholder="0" autocomplete="off" />
+          </div>
+          <div class="calc-row" data-kind="liability">
+            <label for="liability-loans">Student or personal loans</label>
+            <input id="liability-loans" class="calc-input amount" type="text" inputmode="decimal" placeholder="0" autocomplete="off" />
+          </div>
+          <div class="calc-row" data-kind="liability">
+            <label for="liability-other">Other debts</label>
+            <input id="liability-other" class="calc-input amount" type="text" inputmode="decimal" placeholder="0" autocomplete="off" />
+          </div>
+        </div>
+        <div class="calc-panel-footer">
+          <button id="add-liability" type="button" class="btn-secondary">+ Add liability</button>
+        </div>
+      </div>
+    </section>
+
+    <h2>How Net Worth is calculated</h2>
+    <p><strong>Net Worth = Total Assets − Total Liabilities.</strong> Assets include cash, savings, investments, crypto, property, and other items with realizable value. Liabilities include mortgages, credit card balances, loans, and other debts.</p>
+    <p>This calculator runs entirely in your browser and stores nothing on a server. If you want to track Net Worth over time across cash, investments, public crypto wallets, and debts, you can open Numa Pro.</p>
+
+    <div class="cta-row">
+      <a class="primary" href="/">Open Numa Pro</a>
+      <a href="/compare/monarch-alternative/">Compare with Monarch and Kubera</a>
+    </div>
+  </main>
+
+  <footer>
+    <nav aria-label="Information">
+      <a href="/pricing">Pricing</a>
+      <a href="/free-tools/net-worth-calculator/">Net Worth Calculator</a>
+      <a href="/compare/monarch-alternative/">Compare</a>
+      <a href="/changelog/">Changelog</a>
+      <a href="/privacy">Privacy</a>
+      <a href="/terms">Terms</a>
+      <a href="/support">Support</a>
+      <!--email_off--><a href="mailto:support@numaworth.com">Contact support</a><!--/email_off-->
+    </nav>
+    <p><small>Numa Pro is run by Arseny Ovsyannikov, Spain.</small></p>
+  </footer>
+
+  <script src="/free-tools/net-worth-calculator/calculator.js" defer></script>
+</body>
+</html>
