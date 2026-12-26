@@ -237,6 +237,22 @@
   margin-top: 14px;
 }
 
+.calc-input.is-invalid {
+  border-color: #D23A2D;
+  background: #FFF6F5;
+}
+
+.calc-error {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border: 1px solid #E5B4AE;
+  border-radius: 10px;
+  background: #FFF6F5;
+  color: #B32F24;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
 .sample-note {
   margin: 12px 0 0;
   font-size: 13px;
