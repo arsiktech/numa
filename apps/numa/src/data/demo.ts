@@ -1,5 +1,6 @@
 // DEMO DATA. The fictional founder portfolio from the approved mockup, used until the app is
 // connected to Convex. The UI labels it "Demo data" wherever it is shown; never real owner data.
+import type { CardDetails, CloudCategory, CloudTransaction } from '@/cloud/api';
 import type { Attention, Debt, Holding, MonthFlow } from '@/domain/types';
 import type { Point, Range } from './series';
 
@@ -45,6 +46,25 @@ export const demoDebts: Debt[] = [
   { id: 'card', name: 'Card', balanceCents: 124_000 },
 ];
 
+export const demoCategories: CloudCategory[] = [
+  { id: 'cat-consulting', name: 'Consulting', kind: 'income' },
+  { id: 'cat-lumen', name: 'Lumen', kind: 'income' },
+  { id: 'cat-relay', name: 'Relay', kind: 'income' },
+  { id: 'cat-hush', name: 'Hush', kind: 'income' },
+  { id: 'cat-yield', name: 'Yield', kind: 'income' },
+  { id: 'cat-taxes', name: 'Taxes', kind: 'expense' },
+  { id: 'cat-living', name: 'Living', kind: 'expense' },
+  { id: 'cat-home', name: 'Home', kind: 'expense' },
+  { id: 'cat-business', name: 'Business', kind: 'expense' },
+  { id: 'cat-car', name: 'Car', kind: 'expense' },
+];
+
+export const demoAccounts: { id: string; name: string }[] = [
+  { id: 'eur', name: 'Revolut EUR' },
+  { id: 'card', name: 'Amex ••1004' },
+  { id: 'sepa', name: 'SEPA Direct' },
+];
+
 export const demoOctober: MonthFlow = {
   month: '2026-10',
   incoming: [
@@ -55,29 +75,73 @@ export const demoOctober: MonthFlow = {
     { id: 'yield', label: 'Yield', cents: 40_500, txIds: ['tx-yield'] },
   ],
   outgoing: [
-    { id: 'taxes', label: 'Taxes', cents: 290_000, txIds: ['tx-taxes'] },
-    { id: 'living', label: 'Living', cents: 267_400, txIds: ['tx-living'] },
-    { id: 'home', label: 'Home', cents: 189_000, txIds: ['tx-home'] },
-    { id: 'business', label: 'Business', cents: 138_600, txIds: ['tx-business'] },
-    { id: 'car', label: 'Car', cents: 61_000, txIds: ['tx-car'] },
+    { id: 'taxes', label: 'Taxes', cents: 290_000, txIds: ['tx-tax-q3', 'tx-tax-gestoria'] },
+    { id: 'living', label: 'Living', cents: 267_400, txIds: ['tx-liv-mercadona', 'tx-liv-cafe', 'tx-liv-groceries', 'tx-liv-gym', 'tx-liv-flight', 'tx-liv-dinner', 'tx-liv-health'] },
+    { id: 'home', label: 'Home', cents: 189_000, txIds: ['tx-home-rent', 'tx-home-power', 'tx-home-fiber'] },
+    { id: 'business', label: 'Business', cents: 138_600, txIds: ['tx-biz-cloud', 'tx-biz-tools', 'tx-biz-cowork', 'tx-biz-domains'] },
+    { id: 'car', label: 'Car', cents: 61_000, txIds: ['tx-car-fuel', 'tx-car-parking', 'tx-car-insurance'] },
   ],
 };
 
-/** The demo month as real rows, so Flow can list them and fill the calendar. */
-export function demoTransactions() {
-  const day = (n: number) => new Date(2026, 9, n, 12).getTime();
-  const row = (id: string, kind: 'income' | 'expense', description: string, amountMinor: number, date: number) => ({ id, occurredAt: date, description, categoryId: null, kind, amountMinor, currency: 'EUR' as const, accountId: null, notes: null });
+/** The demo month as real rows, so Home and Flow can list purchases with card details and fill the calendar. */
+export function demoTransactions(): CloudTransaction[] {
+  const day = (n: number, hour = 12, min = 0) => new Date(2026, 9, n, hour, min).getTime();
+  const row = (
+    id: string,
+    kind: 'income' | 'expense',
+    description: string,
+    amountMinor: number,
+    date: number,
+    categoryId: string,
+    accountId: string | null = null,
+    card: CardDetails | null = null,
+  ): CloudTransaction => ({
+    id,
+    occurredAt: date,
+    description,
+    categoryId,
+    kind,
+    amountMinor,
+    currency: 'EUR',
+    accountId,
+    notes: null,
+    card,
+  });
   return [
-    row('tx-consulting', 'income', 'Consulting', 600_000, day(2)),
-    row('tx-lumen', 'income', 'Lumen', 420_000, day(3)),
-    row('tx-relay', 'income', 'Relay', 205_000, day(4)),
-    row('tx-hush', 'income', 'Hush', 120_000, day(5)),
-    row('tx-yield', 'income', 'Yield', 40_500, day(6)),
-    row('tx-taxes', 'expense', 'Taxes', 290_000, day(7)),
-    row('tx-living', 'expense', 'Living', 267_400, day(8)),
-    row('tx-home', 'expense', 'Home', 189_000, day(9)),
-    row('tx-business', 'expense', 'Business', 138_600, day(10)),
-    row('tx-car', 'expense', 'Car', 61_000, day(11)),
+    row('tx-consulting', 'income', 'Consulting retainer', 600_000, day(2, 10), 'cat-consulting', 'eur'),
+    row('tx-lumen', 'income', 'Lumen payouts', 420_000, day(4, 11), 'cat-lumen', 'eur'),
+    row('tx-relay', 'income', 'Relay payouts', 205_000, day(6, 11), 'cat-relay', 'eur'),
+    row('tx-hush', 'income', 'Hush payouts', 120_000, day(8, 11), 'cat-hush', 'eur'),
+    row('tx-yield', 'income', 'Treasury yield', 40_500, day(10, 9), 'cat-yield', 'eur'),
+
+    // Taxes (€2,900.00)
+    row('tx-tax-q3', 'expense', 'Agencia Tributaria Q3', 214_000, day(7, 9, 15), 'cat-taxes', 'eur', { issuer: 'Revolut', last4: '4821', merchant: 'Agencia Tributaria Q3' }),
+    row('tx-tax-gestoria', 'expense', 'Gestoría Monthly Filing', 76_000, day(3, 14, 20), 'cat-taxes', 'sepa', { issuer: 'Revolut', last4: '4821', merchant: 'Gestoría Monthly Filing' }),
+
+    // Living (€2,674.00)
+    row('tx-liv-mercadona', 'expense', 'Mercadona', 18_450, day(11, 17, 30), 'cat-living', 'eur', { issuer: 'Revolut', last4: '4821', merchant: 'Mercadona' }),
+    row('tx-liv-cafe', 'expense', 'Café El Magnifico', 1_890, day(10, 9, 40), 'cat-living', 'card', { issuer: 'Amex', last4: '1004', merchant: 'Café El Magnifico' }),
+    row('tx-liv-groceries', 'expense', 'Veritas Organic Market', 24_620, day(9, 18, 10), 'cat-living', 'eur', { issuer: 'Revolut', last4: '4821', merchant: 'Veritas Organic Market' }),
+    row('tx-liv-gym', 'expense', 'Club Metropolitan', 24_000, day(8, 8, 0), 'cat-living', 'card', { issuer: 'Amex', last4: '1004', merchant: 'Club Metropolitan' }),
+    row('tx-liv-flight', 'expense', 'Iberia Airlines', 119_000, day(6, 15, 25), 'cat-living', 'card', { issuer: 'Amex', last4: '1004', merchant: 'Iberia Airlines' }),
+    row('tx-liv-dinner', 'expense', 'Bar Brutal', 16_440, day(4, 21, 15), 'cat-living', 'eur', { issuer: 'Revolut', last4: '4821', merchant: 'Bar Brutal' }),
+    row('tx-liv-health', 'expense', 'Sanitas Health Plan', 63_000, day(2, 7, 30), 'cat-living', 'sepa'),
+
+    // Home (€1,890.00)
+    row('tx-home-rent', 'expense', 'Apartment Rent', 165_000, day(1, 8, 0), 'cat-home', 'eur'),
+    row('tx-home-power', 'expense', 'Iberdrola Electricity', 15_800, day(5, 11, 5), 'cat-home', 'sepa', { issuer: 'Revolut', last4: '4821', merchant: 'Iberdrola Electricity' }),
+    row('tx-home-fiber', 'expense', 'Digi Fiber Internet', 8_200, day(3, 10, 0), 'cat-home', 'eur', { issuer: 'Revolut', last4: '4821', merchant: 'Digi Fiber Internet' }),
+
+    // Business (€1,386.00)
+    row('tx-biz-cloud', 'expense', 'Cloud Infrastructure', 54_000, day(10, 13, 0), 'cat-business', 'card', { issuer: 'Amex', last4: '1004', merchant: 'Cloud Infrastructure' }),
+    row('tx-biz-tools', 'expense', 'Linear & Figma', 19_600, day(7, 16, 10), 'cat-business', 'eur', { issuer: 'Revolut', last4: '4821', merchant: 'Linear & Figma' }),
+    row('tx-biz-cowork', 'expense', 'Aticco Coworking', 42_000, day(4, 9, 0), 'cat-business', 'card', { issuer: 'Amex', last4: '1004', merchant: 'Aticco Coworking' }),
+    row('tx-biz-domains', 'expense', 'Cloudflare & Mail', 23_000, day(2, 12, 45), 'cat-business', 'eur', { issuer: 'Revolut', last4: '4821', merchant: 'Cloudflare & Mail' }),
+
+    // Car (€610.00)
+    row('tx-car-fuel', 'expense', 'Repsol Fuel', 9_200, day(11, 14, 15), 'cat-car', 'eur', { issuer: 'Revolut', last4: '4821', merchant: 'Repsol Fuel' }),
+    row('tx-car-parking', 'expense', 'Saba Garage Pass', 21_800, day(6, 10, 30), 'cat-car', 'card', { issuer: 'Amex', last4: '1004', merchant: 'Saba Garage Pass' }),
+    row('tx-car-insurance', 'expense', 'Mutua Auto Insurance', 30_000, day(2, 8, 15), 'cat-car', 'sepa'),
   ];
 }
 
@@ -114,11 +178,29 @@ export function demoSeries(range: Range, endCents: number): number[] {
 }
 
 const spanMs: Record<Range, number> = { '1D': 12.5 * 3600e3, '1W': 7 * 864e5, '1M': 30 * 864e5, '1Y': 365 * 864e5, ALL: 5.78 * 365 * 864e5 };
-/** The demo series with timestamps, ending now at `endCents`. */
+const DEMO_HARD_CENTS = 41_465_000;
+const DEMO_OWE_NOW = 8_544_000;
+const DEMO_LIQUID_NOW = 7_759_000;
+const debtDrift: Record<Range, number> = { '1D': 0, '1W': 80_000, '1M': 420_000, '1Y': 1_850_000, ALL: 3_600_000 };
+
+/** The demo series with timestamps and snapshot-style bucket parts, ending now at `endCents`. */
 export function demoPoints(range: Range, endCents: number): Point[] {
   const values = demoSeries(range, endCents);
   const n = values.length;
-  return values.map((cents, i) => ({ t: Math.round(demoNow.getTime() - spanMs[range] * (1 - i / (n - 1))), cents }));
+  return values.map((cents, i) => {
+    const progress = n > 1 ? i / (n - 1) : 1;
+    const oweCents = Math.round(DEMO_OWE_NOW + debtDrift[range] * (1 - progress));
+    const hardCents = range === 'ALL'
+      ? Math.round(DEMO_HARD_CENTS * (0.45 + 0.55 * progress))
+      : DEMO_HARD_CENTS;
+    const liquidCents = Math.max(0, Math.round(DEMO_LIQUID_NOW * (0.92 + 0.08 * progress)));
+    const investedCents = cents + oweCents - hardCents - liquidCents;
+    return {
+      t: Math.round(demoNow.getTime() - spanMs[range] * (1 - progress)),
+      cents,
+      parts: { liquidCents, investedCents, hardCents, oweCents },
+    };
+  });
 }
 
 /**
