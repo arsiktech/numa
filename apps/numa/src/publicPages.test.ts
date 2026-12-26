@@ -12,7 +12,7 @@ function loadCalculator() {
 
 /** Minimal DOM harness to test mountCalculator() interactions without extra deps. */
 function createFakeCalculatorDom() {
-  type Listener = (ev?: { target: FakeEl }) => void;
+  type Listener = (ev?: { target: FakeEl; key?: string }) => void;
 
   let activeEl: FakeEl | null = null;
 
@@ -98,12 +98,16 @@ function createFakeCalculatorDom() {
       (this.listeners[type] ||= []).push(fn);
     }
 
-    dispatch(type: string, origin?: FakeEl) {
+    dispatch(type: string, origin?: FakeEl, extra?: { key?: string }) {
       const target = origin ?? this;
-      for (const fn of this.listeners[type] ?? []) fn({ target });
-      if ((type === 'input' || type === 'focusout') && this.parent) {
-        this.parent.dispatch(type, target);
+      for (const fn of this.listeners[type] ?? []) fn({ target, ...(extra ?? {}) });
+      if ((type === 'input' || type === 'focusout' || type === 'keydown') && this.parent) {
+        this.parent.dispatch(type, target, extra);
       }
+    }
+
+    pressKey(key: string) {
+      this.dispatch('keydown', this, { key });
     }
 
     click() {
@@ -469,7 +473,7 @@ describe('Net Worth calculator DOM behavior and accessibility', () => {
     expect(dom.errorEl.textContent).toContain('…');
   });
 
-  it('avoids mid-typing error flashes for partial formatted numbers like 1.234,50 and validates on blur', () => {
+  it('avoids mid-typing error flashes and zero drops for 1.234,50 and validates on blur', () => {
     const calculator = loadCalculator();
     const dom = createFakeCalculatorDom();
     calculator.mountCalculator(dom.doc);
@@ -478,21 +482,72 @@ describe('Net Worth calculator DOM behavior and accessibility', () => {
     const cashErr = dom.byId.get('asset-cash-error')!;
     cash.focus();
 
-    for (const step of ['1', '1.', '1.2', '1.23', '1.234', '1.234,', '1.234,5', '1.234,50']) {
+    const expectedByStep: [string, string][] = [
+      ['1', '€1.00'],
+      ['1.', '€1.00'],
+      ['1.2', '€1.20'],
+      ['1.23', '€1.23'],
+      ['1.234', '€1,234.00'],
+      ['1.234,', '€1,234.00'],
+      ['1.234,5', '€1,234.50'],
+      ['1.234,50', '€1,234.50'],
+    ];
+    for (const [step, expectedTotal] of expectedByStep) {
       cash.value = step;
       cash.dispatch('input');
       expect(cashErr.hidden).toBe(true);
       expect(dom.errorEl.hidden).toBe(true);
+      expect(dom.netWorthEl.textContent).toBe(expectedTotal);
     }
-    expect(dom.netWorthEl.textContent).toBe('€1,234.50');
 
     // Leaving an unfinished trailing separator and blurring must show the error
     cash.value = '1.234,';
     cash.dispatch('input');
     expect(cashErr.hidden).toBe(true);
+    expect(dom.netWorthEl.textContent).toBe('€1,234.00');
     cash.blur();
     expect(cashErr.hidden).toBe(false);
     expect(dom.errorEl.hidden).toBe(false);
+  });
+
+  it('retains provisional value for 250.000, while focused and validates immediately on Enter', () => {
+    const calculator = loadCalculator();
+    const dom = createFakeCalculatorDom();
+    calculator.mountCalculator(dom.doc);
+
+    const property = dom.byId.get('asset-property')!;
+    const propertyErr = dom.byId.get('asset-property-error')!;
+    const mortgage = dom.byId.get('liability-mortgage')!;
+
+    mortgage.value = '180.000';
+    mortgage.dispatch('input');
+
+    property.focus();
+    for (const step of ['250.000', '250.000,', '250.000,0', '250.000,00']) {
+      property.value = step;
+      property.dispatch('input');
+      expect(dom.netWorthEl.textContent).toBe('€70,000.00');
+      expect(propertyErr.hidden).toBe(true);
+    }
+
+    // Pressing Enter while still focused on unfinished "250.000," must flag the error immediately
+    property.value = '250.000,';
+    property.dispatch('input');
+    expect(dom.netWorthEl.textContent).toBe('€70,000.00');
+    expect(propertyErr.hidden).toBe(true);
+
+    property.pressKey('Enter');
+    expect(propertyErr.hidden).toBe(false);
+    expect(dom.errorEl.hidden).toBe(false);
+    expect(property.getAttribute('aria-invalid')).toBe('true');
+    expect(property.getAttribute('aria-describedby')).toBe('asset-property-error');
+
+    // Recovering to "250.000,00" clears the error and restores €70,000.00
+    property.value = '250.000,00';
+    property.dispatch('input');
+    expect(propertyErr.hidden).toBe(true);
+    expect(dom.errorEl.hidden).toBe(true);
+    expect(dom.netWorthEl.textContent).toBe('€70,000.00');
   });
 
   it('clears custom rows when loading sample figures so prior custom debts do not skew the sample', () => {

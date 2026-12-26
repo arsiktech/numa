@@ -182,34 +182,56 @@
   }
 
   /**
-   * Returns true only when the user is mid-keystroke typing a valid formatted
-   * amount in the active currency (e.g. "1.", "1.234,", "1'2", "€") so focused
-   * typing does not flash errors prematurely. Mismatched or conflicting
-   * currencies always return false so they surface immediately.
+   * Parses an in-progress formatted amount while the user is mid-keystroke
+   * (e.g. "250.000," -> 250000, "1.234," -> 1234, "1." -> 1) so focused typing
+   * neither flashes premature errors nor silently substitutes 0. Mismatched or
+   * conflicting currencies always return partial: false so they surface immediately.
    */
-  function isPartialFormattedInput(raw, activeCurrency) {
-    if (typeof raw !== 'string') return false;
+  function parsePartialFormattedValue(raw, activeCurrency) {
+    if (typeof raw !== 'string') return { partial: false, value: 0 };
     const trimmed = raw.trim();
-    if (!trimmed) return false;
+    if (!trimmed) return { partial: false, value: 0 };
 
     const active = normalizeCurrencyCode(activeCurrency);
     const detected = detectCurrencies(trimmed);
-    if (detected.unique.length > 1) return false;
-    if (detected.unique.length === 1 && detected.unique[0] !== active) return false;
+    if (detected.unique.length > 1) return { partial: false, value: 0 };
+    if (detected.unique.length === 1 && detected.unique[0] !== active) return { partial: false, value: 0 };
 
     const stripped = detected.unique.length === 1
       ? trimmed.replace(LEADING_CURRENCY_RE, '').trim()
       : trimmed;
 
-    if (!stripped) return detected.unique.length === 1;
-    if (/^0[.,]$/.test(stripped)) return true;
-    if (/^[1-9]\d{0,2}(?:\.\d{3})*[.,]$/.test(stripped)) return true;
-    if (/^[1-9]\d{0,2}(?:,\d{3})*[.,]$/.test(stripped)) return true;
-    if (/^[1-9]\d{0,2}(?:['’\u00A0\u202F ]\d{3})*['’\u00A0\u202F .,]$/.test(stripped)) return true;
-    if (/^[1-9]\d{0,2}(?:\.\d{3})+\.\d{1,2}$/.test(stripped)) return true;
-    if (/^[1-9]\d{0,2}(?:,\d{3})+,\d{1,2}$/.test(stripped)) return true;
-    if (/^[1-9]\d{0,2}(?:['’\u00A0\u202F ]\d{3})*['’\u00A0\u202F ]\d{1,2}$/.test(stripped)) return true;
-    return false;
+    if (!stripped) {
+      return detected.unique.length === 1 ? { partial: true, value: 0 } : { partial: false, value: 0 };
+    }
+    if (/^0[.,]$/.test(stripped)) return { partial: true, value: 0 };
+
+    if (/^[1-9]\d{0,2}(?:\.\d{3})*[.,]$/.test(stripped)) {
+      return { partial: true, value: Number(stripped.slice(0, -1).replace(/\./g, '')) };
+    }
+    if (/^[1-9]\d{0,2}(?:,\d{3})*[.,]$/.test(stripped)) {
+      return { partial: true, value: Number(stripped.slice(0, -1).replace(/,/g, '')) };
+    }
+    if (/^[1-9]\d{0,2}(?:['’\u00A0\u202F ]\d{3})*['’\u00A0\u202F .,]$/.test(stripped)) {
+      return { partial: true, value: Number(stripped.slice(0, -1).replace(/['’\u00A0\u202F ]/g, '')) };
+    }
+    if (/^[1-9]\d{0,2}(?:\.\d{3})+\.\d{1,2}$/.test(stripped)) {
+      const prefix = stripped.slice(0, stripped.lastIndexOf('.')).replace(/\./g, '');
+      return { partial: true, value: Number(prefix) };
+    }
+    if (/^[1-9]\d{0,2}(?:,\d{3})+,\d{1,2}$/.test(stripped)) {
+      const prefix = stripped.slice(0, stripped.lastIndexOf(',')).replace(/,/g, '');
+      return { partial: true, value: Number(prefix) };
+    }
+    if (/^[1-9]\d{0,2}(?:['’\u00A0\u202F ]\d{3})*['’\u00A0\u202F ]\d{1,2}$/.test(stripped)) {
+      const prefix = stripped.replace(/['’\u00A0\u202F ]\d{1,2}$/, '').replace(/['’\u00A0\u202F ]/g, '');
+      return { partial: true, value: Number(prefix) };
+    }
+    return { partial: false, value: 0 };
+  }
+
+  function isPartialFormattedInput(raw, activeCurrency) {
+    return parsePartialFormattedValue(raw, activeCurrency).partial;
   }
 
   function parseAmount(raw, activeCurrency) {
@@ -342,6 +364,7 @@
     function update(options) {
       const forceValidateAll = Boolean(options && options.forceValidateAll);
       const blurredEl = options && options.blurredEl ? options.blurredEl : null;
+      const committedEl = options && options.committedEl ? options.committedEl : null;
       const activeEl = doc.activeElement || null;
       const currency = normalizeCurrencyCode(currencySelect ? currencySelect.value : 'EUR');
       const assetInputs = Array.from(assetsContainer.querySelectorAll('input.amount'));
@@ -353,14 +376,16 @@
           const parsed = parseAmountInput(el.value, currency);
           const fieldErr = fieldErrorForInput(el, doc);
           if (!parsed.ok) {
-            const isFocusedPartial =
+            const partial =
               !forceValidateAll &&
               el !== blurredEl &&
-              activeEl === el &&
-              isPartialFormattedInput(el.value, currency);
-            if (isFocusedPartial) {
+              el !== committedEl &&
+              activeEl === el
+                ? parsePartialFormattedValue(el.value, currency)
+                : { partial: false, value: 0 };
+            if (partial.partial) {
               clearInvalidState(el, fieldErr);
-              return 0;
+              return partial.value;
             }
             setInvalidState(el, fieldErr, parsed.error);
             invalidEntries.push({
@@ -467,10 +492,24 @@
       update({ forceValidateAll: false, blurredEl: ev && ev.target ? ev.target : null });
     }
 
+    function onKeyDown(ev) {
+      if (
+        ev &&
+        ev.key === 'Enter' &&
+        ev.target &&
+        typeof ev.target.matches === 'function' &&
+        ev.target.matches('input.amount')
+      ) {
+        update({ forceValidateAll: false, committedEl: ev.target });
+      }
+    }
+
     assetsContainer.addEventListener('input', onInput);
     liabilitiesContainer.addEventListener('input', onInput);
     assetsContainer.addEventListener('focusout', onFocusOut);
     liabilitiesContainer.addEventListener('focusout', onFocusOut);
+    assetsContainer.addEventListener('keydown', onKeyDown);
+    liabilitiesContainer.addEventListener('keydown', onKeyDown);
     if (currencySelect) {
       currencySelect.addEventListener('change', function () {
         update({ forceValidateAll: true });
@@ -507,6 +546,7 @@
 
   return {
     clampDisplayValue: clampDisplayValue,
+    parsePartialFormattedValue: parsePartialFormattedValue,
     isPartialFormattedInput: isPartialFormattedInput,
     parseAmountInput: parseAmountInput,
     parseAmount: parseAmount,
