@@ -187,7 +187,7 @@ function Ready({ model, range, setRange, lens, shell, wide }: { model: Extract<H
   const [visibleMetrics, setVisibleMetrics] = useState<TrajectoryVisibility>(DEFAULT_TRAJECTORY_VISIBILITY);
   const { summary, points, currency } = model;
 
-  const trajectory = useMemo(
+  const trajectoryResult = useMemo(
     () => buildTrajectory({
       points,
       history: model.history,
@@ -200,6 +200,7 @@ function Ready({ model, range, setRange, lens, shell, wide }: { model: Extract<H
     }),
     [points, model.history, summary, model.transactions, currency, model.fx, range, model.now],
   );
+  const trajectory = trajectoryResult.points;
 
   const expenseBreakdown = useMemo(
     () => buildExpenseCategories({
@@ -227,29 +228,45 @@ function Ready({ model, range, setRange, lens, shell, wide }: { model: Extract<H
     income: c.catViolet,
   };
 
-  // Demo history scales with the Cash lens. Total/Liquid Net Worth use the day-by-day trajectory directly.
+  // The trajectory chart and its Total Net Worth metric always represent true Total Net Worth
+  // (never scaled down to Cash or Liquid), while the hero shows today's selected lens at rest.
   const lensNow = lens === 'net' ? summary.netCents : lens === 'liquid' ? summary.liquidAfterDebtsCents : summary.cashCents;
-  const chartFollowsLens = (model.source === 'demo' && lens !== 'liquid') || lens === 'net';
-  const rawRatio = model.source === 'demo' && lens === 'cash' && summary.netCents !== 0 ? lensNow / summary.netCents : 1;
-  const ratio = Number.isFinite(rawRatio) ? rawRatio : 1;
-  const values = trajectory.map((p) => Math.round(p.netWorth * ratio));
-  values[values.length - 1] = model.source === 'demo' ? (lens === 'cash' ? lensNow : values[values.length - 1]) : summary.netCents;
+  const chartFollowsLens = lens === 'net';
+  const values = trajectory.map((p) => p.netWorth);
   const idx = scrub ?? values.length - 1;
   const shown = scrub !== null || chartFollowsLens ? values[idx] : lensNow;
   const diff = values[idx] - values[0];
   const up = diff >= 0;
   const showChange = chartFollowsLens && model.hasHistory;
 
+  const isMetricAvailable = (id: TrajectoryMetricId) => {
+    if (id === 'expenses') return model.flowReady && trajectoryResult.unconvertedExpenses === 0;
+    if (id === 'income') return model.flowReady && trajectoryResult.unconvertedIncome === 0;
+    return true;
+  };
   const activeMetricDefs = TRAJECTORY_METRICS.filter((m) => visibleMetrics[m.id]);
-  const chartSeries: ChartSeries[] = activeMetricDefs.map((m) => ({
+  const plottableMetricDefs = activeMetricDefs.filter((m) => isMetricAvailable(m.id));
+  const chartSeries: ChartSeries[] = (plottableMetricDefs.length > 0 ? plottableMetricDefs : [TRAJECTORY_METRICS[0]]).map((m) => ({
     id: m.id,
     label: m.label,
     values: m.id === 'netWorth' ? values : trajectory.map((p) => p[m.id]),
-    color: m.id === 'netWorth' && activeMetricDefs.length === 1 ? (up ? c.up : c.down) : metricColor[m.id],
+    color: m.id === 'netWorth' && plottableMetricDefs.length <= 1 ? (up ? c.up : c.down) : metricColor[m.id],
     scaleGroup: m.group,
   }));
-  const hasDualScale = activeMetricDefs.some((m) => m.group === 'balance') && activeMetricDefs.some((m) => m.group === 'flow');
+  const hasDualScale = plottableMetricDefs.some((m) => m.group === 'balance') && plottableMetricDefs.some((m) => m.group === 'flow');
   const activePoint = trajectory[idx] ?? trajectory[trajectory.length - 1];
+  const flowUnavailableReason = (() => {
+    const wantsExp = visibleMetrics.expenses;
+    const wantsInc = visibleMetrics.income;
+    if (!wantsExp && !wantsInc) return null;
+    if (!model.flowReady) return 'Loading full transaction history for this range…';
+    const unconverted = (wantsExp ? trajectoryResult.unconvertedExpenses : 0) + (wantsInc ? trajectoryResult.unconvertedIncome : 0);
+    if (unconverted > 0) return `${unconverted} ${unconverted === 1 ? 'transaction' : 'transactions'} in another currency need today’s exchange rate.`;
+    return null;
+  })();
+  const chartLabel = activeMetricDefs.length === 1
+    ? `${activeMetricDefs[0].label} over time`
+    : `${activeMetricDefs.map((m) => m.label).join(', ')} over time`;
 
   const openMovers = () => {
     if (!model.available || !Number.isSafeInteger(diff)) return;
@@ -260,14 +277,16 @@ function Ready({ model, range, setRange, lens, shell, wide }: { model: Extract<H
     router.push('/movers');
   };
   // The blocks follow the finger too: the last point is today, so it shows the live split.
-  const scrubPoint = scrub !== null && idx < trajectory.length - 1
-    ? { t: trajectory[idx].t, cents: trajectory[idx].netWorth, parts: trajectory[idx].parts }
-    : null;
-  const composition = useMemo(() => compositionAt(scrubPoint, summary, model.source), [scrubPoint, summary, model.source]);
-  // A kept date with a saved split opens that date's details; otherwise the blocks open today's items.
+  const composition = useMemo(() => {
+    const point = scrub !== null && idx < trajectory.length - 1
+      ? { t: trajectory[idx].t, cents: trajectory[idx].netWorth, parts: trajectory[idx].parts }
+      : null;
+    return compositionAt(point, summary, model.source);
+  }, [scrub, idx, trajectory, summary, model.source]);
+  // Only a real saved snapshot opens `/day/[t]`; carried-forward days never link to a missing snapshot page.
   const keptPoint = preview === null && pinned !== null ? trajectory[pinned] : null;
-  const openDay = keptPoint?.parts && model.source === 'cloud'
-    ? (group?: DayGroup) => router.push({ pathname: '/day/[t]', params: { t: String(keptPoint.t), ...(group ? { group } : {}) } })
+  const openDay = keptPoint?.savedSnapshotAt !== undefined && model.source === 'cloud'
+    ? (group?: DayGroup) => router.push({ pathname: '/day/[t]', params: { t: String(keptPoint.savedSnapshotAt), ...(group ? { group } : {}) } })
     : undefined;
 
   const hero = wide ? typeScale.display : typeScale.hero;
@@ -386,7 +405,7 @@ function Ready({ model, range, setRange, lens, shell, wide }: { model: Extract<H
             </Txt>
             {on && val !== null && (
               <Txt v="figureSm" c="ink2" style={{ fontSize: 12 }} maxFontSizeMultiplier={1.2}>
-                {money(val)}
+                {isMetricAvailable(m.id) ? money(val) : '—'}
               </Txt>
             )}
           </Pressable>
@@ -398,6 +417,9 @@ function Ready({ model, range, setRange, lens, shell, wide }: { model: Extract<H
   const chart = showChart ? (
     <View style={{ gap: 4 }}>
       {metricToggles}
+      {flowUnavailableReason && (
+        <Txt v="small" c="warn" style={{ marginBottom: 2 }}>{flowUnavailableReason}</Txt>
+      )}
       {(activeMetricDefs.length > 1 || scrub !== null) && activePoint && (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 2 }}>
           <Txt v="small" c="ink3">
@@ -405,7 +427,7 @@ function Ready({ model, range, setRange, lens, shell, wide }: { model: Extract<H
           </Txt>
           {hasDualScale && (
             <Txt v="small" c="ink3" style={{ fontSize: 11.5 }}>
-              Solid: balances · Dashed: cumulative flow
+              Solid: balances · Dashed: cumulative flow (separate scale)
             </Txt>
           )}
         </View>
@@ -417,8 +439,9 @@ function Ready({ model, range, setRange, lens, shell, wide }: { model: Extract<H
           times={trajectory.map((p) => p.t)}
           height={chartHeight}
           up={up}
-          drawKey={range + (chartFollowsLens ? lens : 'net')}
+          drawKey={range}
           pinned={pinned}
+          label={chartLabel}
           labels={{
             times: trajectory.map((p) => p.t),
             at: (i) => pointLabel(trajectory[i].t, range, model.now),

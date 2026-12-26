@@ -55,10 +55,8 @@ describe('trajectory toggle defaults and labels', () => {
   });
 
   it('toggles metrics on and off without allowing all metrics to be turned off at once', () => {
-    // Cannot turn off the sole active metric
     expect(toggleTrajectoryMetric(DEFAULT_TRAJECTORY_VISIBILITY, 'netWorth')).toEqual(DEFAULT_TRAJECTORY_VISIBILITY);
 
-    // Turning on Liquid Net Worth allows turning Total Net Worth off
     const both = toggleTrajectoryMetric(DEFAULT_TRAJECTORY_VISIBILITY, 'liquidNetWorth');
     expect(both.netWorth).toBe(true);
     expect(both.liquidNetWorth).toBe(true);
@@ -118,7 +116,7 @@ describe('Liquid Net Worth math (excludes hardAssets)', () => {
   });
 });
 
-describe('buildTrajectory day-by-day series', () => {
+describe('buildTrajectory day-by-day series and edge cases', () => {
   const asOf = '2026-10-11T00:00:00Z';
   const summary = summarize(
     [
@@ -131,14 +129,16 @@ describe('buildTrajectory day-by-day series', () => {
   );
 
   it('builds a daily 1W trajectory matching saved snapshot parts and cumulative expenses/income', () => {
+    const snap7 = NOW - 7 * DAY;
+    const snap3 = NOW - 3 * DAY;
     const points = [
       {
-        t: NOW - 7 * DAY,
+        t: snap7,
         cents: 125_000_00,
         parts: { liquidCents: 10_000_00, investedCents: 27_000_00, hardCents: 100_000_00, oweCents: 12_000_00 },
       },
       {
-        t: NOW - 3 * DAY,
+        t: snap3,
         cents: 128_000_00,
         parts: { liquidCents: 11_000_00, investedCents: 28_000_00, hardCents: 100_000_00, oweCents: 11_000_00 },
       },
@@ -150,7 +150,7 @@ describe('buildTrajectory day-by-day series', () => {
       tx('i1', 'income', 1_000_00, 4),
     ];
 
-    const series = buildTrajectory({
+    const { points: series, unconvertedExpenses, unconvertedIncome } = buildTrajectory({
       points,
       history: points,
       summary,
@@ -161,35 +161,68 @@ describe('buildTrajectory day-by-day series', () => {
       now: NOW,
     });
 
-    // 1W generates 8 day-by-day points (7 days ago through today)
+    expect(unconvertedExpenses).toBe(0);
+    expect(unconvertedIncome).toBe(0);
     expect(series).toHaveLength(8);
     expect(series[0].netWorth).toBe(125_000_00);
-    expect(series[0].liquidNetWorth).toBe(25_000_00); // 10k + 27k - 12k (excludes 100k hardAssets)
+    expect(series[0].liquidNetWorth).toBe(25_000_00);
     expect(series[0].liabilities).toBe(12_000_00);
-    expect(series[0].expenses).toBe(0);
-    expect(series[0].income).toBe(0);
+    expect(series[0].savedSnapshotAt).toBe(snap7);
+    // Carried-forward days never claim a saved snapshot link for /day/[t]
+    expect(series[1].savedSnapshotAt).toBeUndefined();
+    expect(series[4].savedSnapshotAt).toBe(snap3);
 
-    // Day after e1 (6 days ago = index 1)
     expect(series[1].expenses).toBe(150_00);
     expect(series[1].dayExpenses).toBe(150_00);
 
-    // Final point (today)
     const last = series[series.length - 1];
     expect(last.netWorth).toBe(132_000_00);
-    expect(last.liquidNetWorth).toBe(32_000_00); // 12k + 30k - 10k (excludes 100k hardAssets)
+    expect(last.liquidNetWorth).toBe(32_000_00);
     expect(last.liabilities).toBe(10_000_00);
     expect(last.expenses).toBe(400_00);
     expect(last.income).toBe(1_000_00);
   });
 
-  it('excludes hardAssets from Liquid Net Worth even on market-interpolated points without parts', () => {
+  it('never invents history before the first real point on 1M', () => {
+    const snap3 = NOW - 3 * DAY;
+    const snap1 = NOW - 1 * DAY;
     const points = [
-      { t: NOW - 2 * DAY, cents: 130_000_00 },
-      { t: NOW - 1 * DAY, cents: 131_000_00 },
+      { t: snap3, cents: 128_000_00, parts: { liquidCents: 11_000_00, investedCents: 28_000_00, hardCents: 100_000_00, oweCents: 11_000_00 } },
+      { t: snap1, cents: 130_000_00, parts: { liquidCents: 12_000_00, investedCents: 29_000_00, hardCents: 100_000_00, oweCents: 11_000_00 } },
       { t: NOW, cents: summary.netCents },
     ];
-    const series = buildTrajectory({
+    const { points: series } = buildTrajectory({
       points,
+      history: points,
+      summary,
+      transactions: [],
+      currency: 'EUR',
+      fx: null,
+      range: '1M',
+      now: NOW,
+    });
+    // Only 4 calendar days (3 days ago through today), never 31 invented September days
+    expect(series).toHaveLength(4);
+    expect(series[0].savedSnapshotAt).toBe(snap3);
+    expect(series[1].savedSnapshotAt).toBeUndefined();
+    expect(series[2].savedSnapshotAt).toBe(snap1);
+  });
+
+  it('uses authoritative saved snapshot buckets on saved days and live hardAssets on market-interpolated days', () => {
+    // Saved day had €100 liquid, €200 owed, €0 hard -> Liquid Net Worth = -€100.
+    // Market-interpolated day between saved day and today is anchored to today's holdings (€100k hardAssets).
+    const snap5 = NOW - 5 * DAY;
+    const savedHistory = [
+      { t: snap5, cents: -100_00, parts: { liquidCents: 100_00, investedCents: 0, hardCents: 0, oweCents: 200_00 } },
+    ];
+    const densePoints = [
+      { t: NOW - 5 * DAY, cents: 130_000_00 },
+      { t: NOW - 2 * DAY, cents: 131_000_00 },
+      { t: NOW, cents: summary.netCents },
+    ];
+    const { points: series } = buildTrajectory({
+      points: densePoints,
+      history: savedHistory,
       summary,
       transactions: [],
       currency: 'EUR',
@@ -198,8 +231,77 @@ describe('buildTrajectory day-by-day series', () => {
       now: NOW,
     });
 
-    for (const pt of series) {
-      expect(pt.netWorth - pt.liquidNetWorth).toBe(100_000_00);
-    }
+    // Saved snapshot day uses the authoritative saved snapshot (-€100 Liquid Net Worth, €200 owed)
+    expect(series[0].netWorth).toBe(-100_00);
+    expect(series[0].liquidNetWorth).toBe(-100_00);
+    expect(series[0].liabilities).toBe(200_00);
+    expect(series[0].savedSnapshotAt).toBe(snap5);
+
+    // Market-derived point (2 days ago, no saved snapshot on that day) subtracts live hardAssets (€100k), NOT saved day's €0 hardAssets
+    const dayMinus2 = series[series.length - 3];
+    expect(dayMinus2.netWorth).toBe(131_000_00);
+    expect(dayMinus2.liquidNetWorth).toBe(31_000_00);
+    expect(dayMinus2.liabilities).toBe(10_000_00);
+  });
+
+  it('produces unique consecutive calendar day keys across DST transitions and fills sparse 1Y ranges', () => {
+    // March 31, 2026 spans Europe/Atlantic spring DST transition (March 29)
+    const dstNow = new Date(2026, 2, 31, 18, 0, 0).getTime();
+    const start = new Date(2026, 2, 20, 12, 0, 0).getTime();
+    const { points: series } = buildTrajectory({
+      points: [{ t: start, cents: 100_000_00 }, { t: dstNow, cents: summary.netCents }],
+      summary,
+      transactions: [],
+      currency: 'EUR',
+      fx: null,
+      range: '1M',
+      now: dstNow,
+    });
+    const keys = series.map((p) => p.dayKey);
+    expect(new Set(keys).size).toBe(keys.length);
+    expect(keys).toContain('2026-03-24');
+    expect(keys).toContain('2026-03-29');
+    expect(keys[0]).toBe('2026-03-20');
+    expect(keys[keys.length - 1]).toBe('2026-03-31');
+
+    // Sparse 1Y snapshots fill daily points between first snapshot and today and accumulate older transactions
+    const { points: yearSeries } = buildTrajectory({
+      points: [{ t: NOW - 120 * DAY, cents: 110_000_00 }, { t: NOW, cents: summary.netCents }],
+      summary,
+      transactions: [tx('old-exp', 'expense', 90_00, 90), tx('new-exp', 'expense', 10_00, 5), tx('old-inc', 'income', 500_00, 80)],
+      currency: 'EUR',
+      fx: null,
+      range: '1Y',
+      now: NOW,
+    });
+    expect(yearSeries).toHaveLength(121);
+    expect(yearSeries[yearSeries.length - 1].expenses).toBe(100_00);
+    expect(yearSeries[yearSeries.length - 1].income).toBe(500_00);
+  });
+
+  it('tracks unconverted foreign-currency transactions instead of silently treating them as zero', () => {
+    const usdTx = tx('usd-exp', 'expense', 120_00, 3, 'USD');
+    const withoutFx = buildTrajectory({
+      points: [{ t: NOW - 5 * DAY, cents: 130_000_00 }, { t: NOW, cents: summary.netCents }],
+      summary,
+      transactions: [usdTx],
+      currency: 'EUR',
+      fx: null,
+      range: '1W',
+      now: NOW,
+    });
+    expect(withoutFx.unconvertedExpenses).toBe(1);
+
+    const withFx = buildTrajectory({
+      points: [{ t: NOW - 5 * DAY, cents: 130_000_00 }, { t: NOW, cents: summary.netCents }],
+      summary,
+      transactions: [usdTx],
+      currency: 'EUR',
+      fx: { usdPerEur: 1.2, asOf: '2026-10-11' },
+      range: '1W',
+      now: NOW,
+    });
+    expect(withFx.unconvertedExpenses).toBe(0);
+    expect(withFx.points[withFx.points.length - 1].expenses).toBe(100_00);
   });
 });

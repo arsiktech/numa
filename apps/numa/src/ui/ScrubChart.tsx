@@ -192,7 +192,7 @@ export function ScrubChart({
     });
 
     return { x, frac, lines, primary: lines[0] };
-  }, [activeSeries, times, width, height, n]);
+  }, [activeSeries, multi, times, width, height, n]);
 
   const progress = useSharedValue(reduce ? 1 : 0);
   useEffect(() => {

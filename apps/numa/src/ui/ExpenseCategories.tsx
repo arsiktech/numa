@@ -20,8 +20,16 @@ export function ExpenseCategories({ breakdown, wide }: { breakdown: ExpenseBreak
           <Txt v="section" accessibilityRole="header">Expenses</Txt>
           <Txt v="small" c="ink3">{breakdown.periodLabel}</Txt>
         </View>
-        <Txt v="figure" c="ink2">{money(breakdown.totalCents, { cents: true })}</Txt>
+        <Txt v="figure" c="ink2">
+          {breakdown.unconvertedCount > 0 ? '—' : money(breakdown.totalCents, { cents: true })}
+        </Txt>
       </View>
+
+      {breakdown.unconvertedCount > 0 && (
+        <Txt v="small" c="warn">
+          {breakdown.unconvertedCount} {breakdown.unconvertedCount === 1 ? 'purchase' : 'purchases'} in another currency left out until today’s exchange rate loads.
+        </Txt>
+      )}
 
       {breakdown.categories.length === 0 ? (
         <View style={{ padding: 16, borderRadius: 18, backgroundColor: c.s1 }}>
@@ -62,7 +70,7 @@ export function ExpenseCategories({ breakdown, wide }: { breakdown: ExpenseBreak
                       </Txt>
                     </View>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                      <Txt v="figure" c="ink">{money(cat.totalCents, { cents: true })}</Txt>
+                      <Txt v="figure" c="ink">{cat.hasUnconverted ? '—' : money(cat.totalCents, { cents: true })}</Txt>
                       <Txt v="body" c="ink3" style={{ width: 14, textAlign: 'center' }}>{isOpen ? '⌄' : '›'}</Txt>
                     </View>
                   </View>

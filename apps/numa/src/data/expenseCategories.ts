@@ -17,6 +17,8 @@ export type ExpenseCategoryGroup = {
   id: string;
   name: string;
   totalCents: number;
+  /** True when at least one purchase in this category could not be converted to the portfolio currency. */
+  hasUnconverted: boolean;
   share: number;
   purchases: ExpensePurchase[];
 };
@@ -24,6 +26,8 @@ export type ExpenseCategoryGroup = {
 export type ExpenseBreakdown = {
   periodLabel: string;
   totalCents: number;
+  /** Number of purchases omitted from currency totals because today's exchange rate is unavailable. */
+  unconvertedCount: number;
   categories: ExpenseCategoryGroup[];
 };
 
@@ -67,14 +71,20 @@ export function buildExpenseCategories(input: {
 
   const categoryNames = new Map(categories.map((cat) => [cat.id, cat.name]));
   const accountNames = new Map(accounts.map((acc) => [acc.id, acc.name]));
-  const grouped = new Map<string, { id: string; name: string; totalCents: number; purchases: ExpensePurchase[] }>();
+  const grouped = new Map<string, { id: string; name: string; totalCents: number; hasUnconverted: boolean; purchases: ExpensePurchase[] }>();
+  let unconvertedCount = 0;
 
   for (const tx of scoped) {
     const amountCents = convertCents(Math.abs(tx.amountMinor), tx.currency, currency, fx);
     const categoryName = (tx.categoryId && categoryNames.get(tx.categoryId)) || tx.description || 'Spending';
     const key = tx.categoryId ? `cat:${tx.categoryId}` : `name:${categoryName.toLowerCase()}`;
-    const entry = grouped.get(key) ?? { id: key, name: categoryName, totalCents: 0, purchases: [] };
-    if (amountCents !== null) entry.totalCents += amountCents;
+    const entry = grouped.get(key) ?? { id: key, name: categoryName, totalCents: 0, hasUnconverted: false, purchases: [] };
+    if (amountCents === null) {
+      entry.hasUnconverted = true;
+      unconvertedCount += 1;
+    } else {
+      entry.totalCents += amountCents;
+    }
     entry.purchases.push({
       id: tx.id,
       occurredAt: tx.occurredAt,
@@ -95,5 +105,5 @@ export function buildExpenseCategories(input: {
       share: totalCents > 0 ? g.totalCents / totalCents : 0,
     }));
 
-  return { periodLabel, totalCents, categories: list };
+  return { periodLabel, totalCents, unconvertedCount, categories: list };
 }

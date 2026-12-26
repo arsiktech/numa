@@ -47,6 +47,8 @@ export type HomeModel =
       month: string;
       flow: FlowSummary;
       transactions: CloudTransaction[];
+      /** True when all transactions needed for the selected chart range have loaded. */
+      flowReady: boolean;
       categories: CloudCategory[];
       accounts: { id: string; name: string }[];
       attention: Attention[];
@@ -75,7 +77,7 @@ export function useDemoHome(range: Range): HomeModel {
   return {
     status: 'ready', source: 'demo', scope: 'demo', now: demoNow.getTime(), currency: 'EUR', fx: null, summary, pledged: { cents: Math.min(summary.oweCents, pledgedCents), partial: false }, invested: null, available: true, items, movementBasis: { kind: 'demo' },
     points: livePoints, history: livePoints, hasHistory: true, live: true,
-    month: 'October', flow: summarizeFlow(demoOctober), transactions, categories: demoCategories, accounts: demoAccounts,
+    month: 'October', flow: summarizeFlow(demoOctober), transactions, flowReady: true, categories: demoCategories, accounts: demoAccounts,
     attention: pickAttention(visibleAttention(demoAttention, dismissed, demoNow.getTime())), empty: false,
   };
 }
@@ -121,6 +123,16 @@ export function useCloudHome(range: Range): HomeModel {
     return pricedPiecesOf(items);
   }, [cloudData, items]);
   const history = usePriceHistory(range, pieces);
+  // Snapshot carries the last 45 days of transactions; 1Y and ALL load the full range ledger so
+  // Expenses and Earnings / Income trajectories never silently understate multi-month ranges.
+  const needsExtendedLedger = cloudData.status === 'ready' && (range === '1Y' || range === 'ALL');
+  const [yearSince] = useState(() => Date.now() - 370 * 86_400_000);
+  const extendedSnapshot = useQuery(
+    cloud.portfolioSnapshot,
+    needsExtendedLedger
+      ? { portfolioId: cloudData.portfolioId, ...(range === '1Y' ? { since: yearSince } : {}) }
+      : 'skip',
+  );
   if (cloudData.status !== 'ready') return cloudData;
   const { data, now } = cloudData;
   // Money borrowed into a company or property is still owed, but is not taken from Liquid after debts.
@@ -137,13 +149,15 @@ export function useCloudHome(range: Range): HomeModel {
     ...cloudData.snapshot.assets.map((a) => ({ id: a.id, name: a.name })),
     ...cloudData.snapshot.liabilities.map((l) => ({ id: l.id, name: l.name })),
   ];
+  const flowReady = !needsExtendedLedger || extendedSnapshot !== undefined;
+  const transactions = needsExtendedLedger ? (extendedSnapshot?.transactions ?? cloudData.snapshot.transactions) : cloudData.snapshot.transactions;
   return {
     status: 'ready', source: 'cloud', scope: `${cloudData.boot.profile.userId}:${cloudData.portfolioId}`, now, currency: data.currency, fx: cloudData.fx, summary,
     pledged: loans.status === 'ready' ? pledgedBacked(loans.loans) : null, invested,
     available: data.unconverted.length === 0 && [summary.netCents, summary.ownCents, summary.oweCents, summary.liquidCents, summary.liquidAfterDebtsCents, summary.cashCents, ...points.map((p) => p.cents)].every(Number.isSafeInteger),
     items, movementBasis: dense && history && range !== 'ALL' ? { kind: 'history', range, pieces, history } : { kind: today ? 'quotes' : 'saved' },
     points, history: data.history, hasHistory, live: priced.length > 0,
-    month: data.month.month, flow: summarizeFlow(data.month), transactions: cloudData.snapshot.transactions, categories: cloudData.snapshot.categories, accounts,
+    month: data.month.month, flow: summarizeFlow(data.month), transactions, flowReady, categories: cloudData.snapshot.categories, accounts,
     attention: pickAttention(visibleAttention(data.attention, dismissed, now)), empty: data.empty,
   };
 }

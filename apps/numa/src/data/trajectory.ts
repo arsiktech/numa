@@ -50,7 +50,18 @@ export type TrajectoryPoint = {
   dayExpenses: number;
   /** Single-day earnings / income on this point's calendar day. */
   dayIncome: number;
+  /** Snapshot bucket split, present when this point carries a real snapshot split or today's live split. */
   parts?: PointParts;
+  /** Exact timestamp of a real saved wealth snapshot for `/day/[t]` drill-down; undefined for carried-forward days. */
+  savedSnapshotAt?: number;
+};
+
+export type TrajectoryResult = {
+  points: TrajectoryPoint[];
+  /** Number of expense transactions in the range omitted because FX was unavailable. */
+  unconvertedExpenses: number;
+  /** Number of income transactions in the range omitted because FX was unavailable. */
+  unconvertedIncome: number;
 };
 
 const DAY = 86_400_000;
@@ -64,6 +75,10 @@ export function dayKeyOf(ms: number): string {
   return `${y}-${m}-${day}`;
 }
 
+function localNoon(year: number, month: number, day: number): number {
+  return new Date(year, month, day, 12, 0, 0, 0).getTime();
+}
+
 function startOfLocalDay(ms: number): number {
   const d = new Date(ms);
   return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, 0, 0, 0).getTime();
@@ -72,6 +87,15 @@ function startOfLocalDay(ms: number): number {
 function endOfLocalDay(ms: number): number {
   const d = new Date(ms);
   return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59, 999).getTime();
+}
+
+/** DST-safe local calendar day difference (`b - a` in whole days). */
+function calendarDaysBetween(startMs: number, endMs: number): number {
+  const a = new Date(startMs);
+  const b = new Date(endMs);
+  const utcA = Date.UTC(a.getFullYear(), a.getMonth(), a.getDate());
+  const utcB = Date.UTC(b.getFullYear(), b.getMonth(), b.getDate());
+  return Math.max(0, Math.round((utcB - utcA) / DAY));
 }
 
 /**
@@ -113,76 +137,128 @@ export function partsFromSummary(summary: Summary): PointParts {
   return { liquidCents, investedCents, hardCents, oweCents: summary.oweCents };
 }
 
-function nearestPartsAt(t: number, withParts: Point[], fallback: PointParts): PointParts {
-  if (!withParts.length) return fallback;
-  let chosen: PointParts | null = null;
-  for (const p of withParts) {
-    if (p.t <= t && p.parts) chosen = p.parts;
-    else if (p.t > t) break;
-  }
-  return chosen ?? withParts[0].parts ?? fallback;
-}
+type GridPoint = {
+  t: number;
+  cents: number;
+  /** Direct snapshot parts when this point represents a saved snapshot or carried snapshot value. */
+  parts?: PointParts;
+  /** Exact saved snapshot timestamp ONLY when this day directly corresponds to a saved snapshot. */
+  savedSnapshotAt?: number;
+};
 
 /**
- * Normalize raw chart points onto a day-by-day grid for multi-day ranges (`1W`, `1M`, `1Y`, `ALL`)
- * while preserving intraday points on `1D`.
+ * Normalize raw chart points onto a DST-safe day-by-day grid for multi-day ranges (`1W`, `1M`,
+ * `1Y`, `ALL`) without inventing history before the first real point or faking saved-day links.
  */
-function normalizePoints(points: Point[], range: Range, now: number, liveNetCents: number, liveParts: PointParts): Point[] {
+function normalizePoints(
+  points: Point[],
+  savedByDay: Map<string, Point>,
+  range: Range,
+  now: number,
+  liveNetCents: number,
+  liveParts: PointParts,
+): GridPoint[] {
   if (!points.length) {
     return [
       { t: now - DAY, cents: liveNetCents, parts: liveParts },
       { t: now, cents: liveNetCents, parts: liveParts },
     ];
   }
+
   const sorted = [...points].sort((a, b) => a.t - b.t);
   if (range === '1D') {
-    const out = sorted.map((p) => ({ ...p }));
-    out[out.length - 1] = { ...out[out.length - 1], t: now, cents: liveNetCents, parts: liveParts };
+    const out: GridPoint[] = sorted.map((p) => {
+      const saved = savedByDay.get(dayKeyOf(p.t));
+      const isExactSaved = saved !== undefined && saved.t === p.t;
+      return {
+        t: p.t,
+        cents: p.cents,
+        ...(p.parts ? { parts: p.parts } : {}),
+        ...(isExactSaved && saved.parts ? { savedSnapshotAt: saved.t } : {}),
+      };
+    });
+    out[out.length - 1] = { t: now, cents: liveNetCents, parts: liveParts };
     return out;
   }
 
-  if (range === '1W' || range === '1M') {
-    const totalDays = range === '1W' ? 7 : 30;
-    const todayStart = startOfLocalDay(now);
-    const out: Point[] = [];
-    let cursor = 0;
-    let last: Point = sorted[0];
-    for (let offset = totalDays; offset >= 0; offset--) {
-      const dayMs = todayStart - offset * DAY;
-      const isToday = offset === 0;
-      const cutoff = isToday ? now : endOfLocalDay(dayMs);
-      while (cursor < sorted.length && sorted[cursor].t <= cutoff) {
-        last = sorted[cursor];
-        cursor++;
-      }
-      if (isToday) {
-        out.push({ t: now, cents: liveNetCents, parts: liveParts });
-      } else {
-        // Place each historical day at noon local time unless the snapshot itself falls on that day.
-        const sameDay = dayKeyOf(last.t) === dayKeyOf(dayMs);
-        const pointT = sameDay ? last.t : dayMs + 12 * 3_600_000;
-        out.push({ t: pointT, cents: last.cents, ...(last.parts ? { parts: last.parts } : {}) });
-      }
+  const firstPoint = sorted[0];
+  const todayDate = new Date(now);
+  const ty = todayDate.getFullYear();
+  const tm = todayDate.getMonth();
+  const td = todayDate.getDate();
+
+  const daysAvailable = calendarDaysBetween(firstPoint.t, now);
+  const rangeCap = range === '1W' ? 7 : range === '1M' ? 30 : range === '1Y' ? 365 : daysAvailable;
+  // Never invent history before the first real point in the series.
+  const spanDays = Math.min(rangeCap, daysAvailable);
+
+  if (spanDays === 0) {
+    return [
+      { t: firstPoint.t < now ? firstPoint.t : now - DAY, cents: firstPoint.cents, ...(firstPoint.parts ? { parts: firstPoint.parts } : {}) },
+      { t: now, cents: liveNetCents, parts: liveParts },
+    ];
+  }
+
+  // For ALL spans over 400 days, sample cleanly while preserving every saved snapshot day, start day, and today.
+  const step = spanDays > 400 ? Math.ceil(spanDays / 365) : 1;
+  const offsets = new Set<number>([spanDays, 0]);
+  for (let offset = spanDays; offset >= 0; offset -= step) offsets.add(offset);
+  if (step > 1) {
+    for (const p of sorted) {
+      const off = calendarDaysBetween(p.t, now);
+      if (off >= 0 && off <= spanDays) offsets.add(off);
     }
-    return out;
+  }
+  const orderedOffsets = [...offsets].sort((a, b) => b - a);
+
+  const out: GridPoint[] = [];
+  let cursor = 0;
+  let last: Point = firstPoint;
+
+  for (const offset of orderedOffsets) {
+    const isToday = offset === 0;
+    const noonMs = localNoon(ty, tm, td - offset);
+    const dk = dayKeyOf(isToday ? now : noonMs);
+    const cutoff = isToday ? now : endOfLocalDay(noonMs);
+
+    while (cursor < sorted.length && sorted[cursor].t <= cutoff) {
+      last = sorted[cursor];
+      cursor++;
+    }
+
+    if (isToday) {
+      out.push({ t: now, cents: liveNetCents, parts: liveParts });
+      continue;
+    }
+
+    const savedOnDay = savedByDay.get(dk);
+    if (savedOnDay && savedOnDay.parts) {
+      // Exact saved snapshot on this calendar day: authoritative net worth, parts, and `/day/[t]` timestamp.
+      out.push({
+        t: savedOnDay.t,
+        cents: savedOnDay.cents,
+        parts: savedOnDay.parts,
+        savedSnapshotAt: savedOnDay.t,
+      });
+      continue;
+    }
+
+    const sameDay = dayKeyOf(last.t) === dk;
+    const pointT = sameDay ? last.t : noonMs;
+    // Carry forward `parts` for math only when `last` itself is a snapshot with parts; NEVER set `savedSnapshotAt` on carried-forward days.
+    out.push({
+      t: pointT,
+      cents: last.cents,
+      ...(last.parts ? { parts: last.parts } : {}),
+    });
   }
 
-  // For 1Y and ALL, keep one point per local calendar day (latest on each day), ending live today.
-  const byDay = new Map<string, Point>();
-  for (const p of sorted) {
-    byDay.set(dayKeyOf(p.t), p);
-  }
-  byDay.set(dayKeyOf(now), { t: now, cents: liveNetCents, parts: liveParts });
-  const out = [...byDay.values()].sort((a, b) => a.t - b.t);
-  if (out.length < 2) {
-    return [{ ...out[0], t: out[0].t - DAY }, out[0]];
-  }
   return out;
 }
 
 export type BuildTrajectoryInput = {
   points: Point[];
-  /** Optional full saved snapshot history so day-by-day points without inline parts can still carry bucket splits. */
+  /** Full saved snapshot history so saved days use authoritative snapshot buckets and timestamps. */
   history?: Point[];
   summary: Summary;
   transactions: CloudTransaction[];
@@ -205,23 +281,34 @@ export function buildTrajectory({
   fx,
   range,
   now,
-}: BuildTrajectoryInput): TrajectoryPoint[] {
+}: BuildTrajectoryInput): TrajectoryResult {
   const liveParts = partsFromSummary(summary);
   const liveNetCents = points.length ? points[points.length - 1].cents : summary.netCents;
-  const grid = normalizePoints(points, range, now, liveNetCents, liveParts);
 
-  const partSources = [...history, ...points]
-    .filter((p): p is Point & { parts: PointParts } => Boolean(p.parts))
-    .sort((a, b) => a.t - b.t);
+  // Map real saved snapshots by calendar day (latest snapshot on that day wins).
+  // Built exclusively from `history` so clamped range-start points from `seriesFor` never fake a `/day/[t]` snapshot link.
+  const savedByDay = new Map<string, Point>();
+  for (const p of [...history].sort((a, b) => a.t - b.t)) {
+    if (p.parts) savedByDay.set(dayKeyOf(p.t), p);
+  }
+
+  const grid = normalizePoints(points, savedByDay, range, now, liveNetCents, liveParts);
 
   const rangeStartMs = range === '1D' ? grid[0].t : startOfLocalDay(grid[0].t);
   const maxTxMs = now + CLOCK_SLACK;
 
   const validTxs: { occurredAt: number; dayKey: string; kind: 'income' | 'expense'; cents: number }[] = [];
+  let unconvertedExpenses = 0;
+  let unconvertedIncome = 0;
+
   for (const tx of transactions) {
     if (tx.occurredAt < rangeStartMs || tx.occurredAt > maxTxMs) continue;
     const cents = convertCents(Math.abs(tx.amountMinor), tx.currency, currency, fx);
-    if (cents === null) continue;
+    if (cents === null) {
+      if (tx.kind === 'expense') unconvertedExpenses += 1;
+      else unconvertedIncome += 1;
+      continue;
+    }
     validTxs.push({ occurredAt: tx.occurredAt, dayKey: dayKeyOf(tx.occurredAt), kind: tx.kind, cents });
   }
   validTxs.sort((a, b) => a.occurredAt - b.occurredAt);
@@ -238,7 +325,7 @@ export function buildTrajectory({
   let cumExpenses = 0;
   let cumIncome = 0;
 
-  return grid.map((p, idx) => {
+  const trajectoryPoints: TrajectoryPoint[] = grid.map((p, idx) => {
     const dk = dayKeyOf(p.t);
     const cutoff = range === '1D'
       ? (idx === grid.length - 1 ? maxTxMs : p.t)
@@ -251,12 +338,13 @@ export function buildTrajectory({
       txCursor++;
     }
 
-    const parts = p.parts;
-    const refParts = parts ?? nearestPartsAt(p.t, partSources, liveParts);
-    const liquidNetWorth = parts
-      ? liquidNetWorthFromParts(parts)
-      : p.cents - refParts.hardCents;
-    const liabilities = refParts.oweCents;
+    // If `p.parts` is present (from a saved snapshot or today's live summary), compute directly from it.
+    // Otherwise `p.cents` came from today-anchored market history (`denseSeries`), which includes `liveParts.hardCents`
+    // and `liveParts.oweCents` — never subtract a different historical snapshot's hard assets from it.
+    const liquidNetWorth = p.parts
+      ? liquidNetWorthFromParts(p.parts)
+      : p.cents - liveParts.hardCents;
+    const liabilities = p.parts ? p.parts.oweCents : liveParts.oweCents;
     const dayFlow = dayTotals.get(dk);
 
     return {
@@ -269,7 +357,14 @@ export function buildTrajectory({
       income: cumIncome,
       dayExpenses: dayFlow?.expenses ?? 0,
       dayIncome: dayFlow?.income ?? 0,
-      ...(parts ? { parts } : {}),
+      ...(p.parts ? { parts: p.parts } : {}),
+      ...(p.savedSnapshotAt !== undefined ? { savedSnapshotAt: p.savedSnapshotAt } : {}),
     };
   });
+
+  return {
+    points: trajectoryPoints,
+    unconvertedExpenses,
+    unconvertedIncome,
+  };
 }
