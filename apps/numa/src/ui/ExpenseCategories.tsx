@@ -79,7 +79,8 @@ export function ExpenseCategories({ breakdown, wide }: { breakdown: ExpenseBreak
                       borderTopWidth: 1,
                       borderTopColor: c.line,
                       paddingHorizontal: 16,
-                      paddingVertical: 6,
+                      paddingTop: 6,
+                      paddingBottom: wide ? 6 : 16,
                     }}
                   >
                     {wide && (

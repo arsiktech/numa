@@ -478,7 +478,7 @@ function Ready({ model, range, setRange, lens, shell, wide }: { model: Extract<H
     );
   }
   return shell(
-    <>
+    <View style={{ paddingBottom: 112 }}>
       <View style={{ marginTop: 8 }}>{heroBlock}</View>
       {chart && <View style={{ marginTop: 12 }}>{chart}</View>}
       {showChart && <View style={{ marginTop: 6, marginHorizontal: -6 }}>{rangePills}</View>}
@@ -488,6 +488,6 @@ function Ready({ model, range, setRange, lens, shell, wide }: { model: Extract<H
       {earnings}
       <View style={{ marginTop: 28 }}>{teaser}</View>
       <View style={{ marginTop: 30 }}>{needs}</View>
-    </>,
+    </View>,
   );
 }
