@@ -27,8 +27,17 @@ it('rejects fractional cents before conversion, even just above or below a valid
   }
   expect(editAmount('4,51')).toBe(451);
   expect(editAmount('€1 234,50')).toBe(123450);
+  expect(editAmount('$1,234.50')).toBe(123450);
   expect(editAmount('12,500.5')).toBe(1250050);
+  expect(editAmount('90 000 000 000,00')).toBe(9_000_000_000_000);
   expect(editAmount('90,000,000,000.00')).toBe(9_000_000_000_000);
+});
+
+it.each([
+  '€1 234,567', '1 234,501', '1 234,509', '1 000 000,125', '90 000 000 000,004',
+  '1,234 567', '10,000 000',
+])('rejects mixed grouping or excess decimal digits in "%s"', text => {
+  expect(editAmount(text)).toBeNull();
 });
 
 it('accepts only positive whole cents up to the finance limit', () => {

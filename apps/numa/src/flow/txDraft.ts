@@ -7,7 +7,7 @@ import { txFields, type TxFields } from './txPlan';
 /** Check the digits before numeric conversion. A tiny fraction must never disappear into float tolerance. */
 export function editAmount(input: string): number | null {
   const text = input.trim().replace(/^[€$]|[€$]$/g, '').trim();
-  const grouped = /^[1-9]\d{0,2}(?:[, ]\d{3})+(?:\.\d{1,2})?$/.test(text);
+  const grouped = /^[1-9]\d{0,2}(?:(?:,\d{3})+|(?: \d{3})+)(?:\.\d{1,2})?$/.test(text);
   const decimal = /^(?:\d+|[1-9]\d{0,2}(?: \d{3})+)?[.,]\d{1,2}$/.test(text);
   if (!grouped && !decimal && !/^\d+$/.test(text)) return null;
   const cents = Math.round(parseAmount(text) * 100);
