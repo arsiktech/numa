@@ -25,6 +25,7 @@ const labelWidth = (text: string) => [...text].reduce((w, ch) => w + (ch === '.'
 function short(cents: number, money: (c: number) => string, room: number): string {
   if (cents <= 0) return '';
   // "€1,200" reads as "€1.2k" in a cell this small.
+  if (cents < 100) return '<' + money(100);
   const full = cents >= 100_000 ? money(Math.round(cents / 10_000) * 10_000).replace(/,(\d)\d\d$/, '.$1k').replace('.0k', 'k') : money(cents);
   return room <= 0 || labelWidth(full) <= room ? full : full.replace(/^[^\d]+/, '');
 }
@@ -46,7 +47,12 @@ export function SpendCalendar({ cal, selected, onSelect }: { cal: MonthCalendar;
   const rows: (CalendarDay | null)[][] = [];
   for (let i = 0; i < cells.length; i += 7) rows.push([...cells.slice(i, i + 7), ...Array.from({ length: Math.max(0, 7 - cells.slice(i, i + 7).length) }, () => null)]);
   const pick = selected !== null ? cal.days[selected - 1] ?? null : null;
-  const versus = pick ? versusAverage(pick, cal.averageCents) : null;
+  const versus = pick && !hidden && !cal.days.some(d => d.unknown) ? versusAverage(pick, cal.averageCents) : null;
+  const spendLabel = (d: CalendarDay) => {
+    if (!d.spentCents && !d.unknown) return 'nothing spent';
+    const known = d.spentCents ? `spent ${hidden ? 'an amount hidden' : money(d.spentCents, { cents: d.spentCents % 100 !== 0 })}` : '';
+    return [known, d.unknown ? `${d.unknown} awaiting a rate` : ''].filter(Boolean).join(', ');
+  };
 
   return (
     <View style={{ gap: GAP }} onLayout={(e) => setGridWidth(e.nativeEvent.layout.width)}>
@@ -58,13 +64,13 @@ export function SpendCalendar({ cal, selected, onSelect }: { cal: MonthCalendar;
           {row.map((d, i) => d === null ? <View key={i} style={{ flex: 1 }} /> : (
             <Animated.View key={i} style={{ flex: 1 }} entering={reduce ? undefined : FadeIn.duration(duration.morph).delay(d.day * 14)}>
               <Pressable onPress={() => onSelect(selected === d.day ? null : d.day)} accessibilityRole="button" aria-selected={selected === d.day}
-                accessibilityLabel={`${dayName(d.at)}: ${d.spentCents > 0 ? `spent ${hidden ? 'an amount hidden' : money(d.spentCents)}` : 'nothing spent'}${d.unknown ? `, ${d.unknown} in another currency left out` : ''}${d.income ? ', money came in' : ''}`}
+                accessibilityLabel={`${dayName(d.at)}: ${spendLabel(d)}${d.income ? ', money came in' : ''}`}
                 style={{ minHeight: 48, borderRadius: 10, paddingVertical: 4, paddingHorizontal: 2, justifyContent: 'space-between', backgroundColor: shades[d.level], borderWidth: 2, borderColor: selected === d.day ? c.ink : 'transparent' }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 2 }}>
                   <Txt v="label" style={{ color: ink(d.level), textTransform: 'none', letterSpacing: 0 }}>{d.day}</Txt>
                   {d.income && <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: c.up }} />}
                 </View>
-                <Txt v="label" numberOfLines={1} style={{ color: ink(d.level), textTransform: 'none', letterSpacing: 0 }}>{hidden ? '' : short(d.spentCents, (x) => money(x), room)}</Txt>
+                <Txt v="label" numberOfLines={1} style={{ color: ink(d.level), textTransform: 'none', letterSpacing: 0 }}>{hidden ? '' : d.unknown && !d.spentCents ? '—' : short(d.spentCents, (x) => money(x), room)}</Txt>
               </Pressable>
             </Animated.View>
           ))}
@@ -81,11 +87,14 @@ export function SpendCalendar({ cal, selected, onSelect }: { cal: MonthCalendar;
       </View>
       {pick && (
         <View style={{ marginTop: 10, padding: 14, borderRadius: 18, backgroundColor: c.s1, gap: 2 }}>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: 12 }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', flexWrap: 'wrap', gap: 8 }}>
             <Txt v="cardTitle">{dayName(pick.at)}</Txt>
-            <Txt v="figure" style={{ fontSize: 17 }}>{pick.spentCents > 0 ? `−${money(pick.spentCents, { cents: true })}` : money(0)}</Txt>
+            <Txt v="figure" style={{ fontSize: 17 }}>{pick.spentCents > 0 ? `−${money(pick.spentCents, { cents: true })}` : pick.unknown ? '—' : money(0)}</Txt>
           </View>
-          <Txt v="small" c="ink2">{pick.spentCents > 0 ? versus ?? '' : 'Nothing spent'}{pick.count ? ` · ${pick.count} ${pick.count === 1 ? 'purchase' : 'purchases'}` : ''}</Txt>
+          <Txt v="small" c="ink2">{[
+            pick.count ? `${pick.count} ${pick.count === 1 ? 'purchase' : 'purchases'}` : 'Nothing spent',
+            pick.unknown ? `${pick.unknown} awaiting a rate` : versus,
+          ].filter(Boolean).join(' · ')}</Txt>
         </View>
       )}
     </View>

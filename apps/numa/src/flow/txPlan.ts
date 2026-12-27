@@ -1,8 +1,15 @@
+import { MAX_MINOR_UNITS } from '../../../../convex/lib/finance';
 import type { Op } from '@/ask/plan';
-import type { CloudCurrency, CloudTransaction } from '@/cloud/api';
+import type { CloudCategory, CloudCurrency, CloudTransaction } from '@/cloud/api';
 
 export type TxFields = { description: string; kind: 'income' | 'expense'; amountCents: number; currency: CloudCurrency; occurredAt: number; categoryId: string | null };
 export const txFields = (t: CloudTransaction): TxFields => ({ description: t.description, kind: t.kind, amountCents: Math.abs(t.amountMinor), currency: t.currency, occurredAt: t.occurredAt, categoryId: t.categoryId });
+
+/** An unchanged historical link can stay in place, but the server rejects assigning a deleted category again. */
+export function undoSource(tx: CloudTransaction, categories: CloudCategory[], edit?: TxFields): CloudTransaction {
+  if (!tx.categoryId || (edit?.categoryId === tx.categoryId && edit.kind === tx.kind)) return tx;
+  return categories.some(c => c.id === tx.categoryId && c.kind === tx.kind) ? tx : { ...tx, categoryId: null };
+}
 
 const update = (id: string, f: TxFields): Op => ({ fn: 'updateTransaction', args: { id, description: f.description.trim(), kind: f.kind, amount: f.amountCents / 100, currency: f.currency, occurredAt: f.occurredAt, categoryId: f.categoryId } });
 
@@ -28,6 +35,7 @@ export function txDeletePlan(t: CloudTransaction, portfolioId: string): { apply:
 export function txProblems(f: TxFields): string[] {
   const out: string[] = [];
   if (!f.description.trim()) out.push('Add what it was for.');
-  if (!(f.amountCents > 0)) out.push('Add an amount.');
+  if (!Number.isSafeInteger(f.amountCents) || f.amountCents <= 0) out.push('Use a positive amount with up to two decimal places.');
+  else if (f.amountCents > MAX_MINOR_UNITS) out.push('The largest supported amount is 90,000,000,000.');
   return out;
 }

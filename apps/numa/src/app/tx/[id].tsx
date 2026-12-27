@@ -1,20 +1,21 @@
+import { useConvex } from 'convex/react';
 import { router, useLocalSearchParams, useNavigation } from 'expo-router';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, View } from 'react-native';
 
-import { parseDate } from '@/ask/parse';
-import type { CloudTransaction } from '@/cloud/api';
+import { cloud as api, type CloudCategory, type CloudTransaction } from '@/cloud/api';
 import { useSession } from '@/cloud/session';
 import { useCloudData } from '@/data/cloud';
 import { useTransaction } from '@/data/ledger';
-import { useWriter } from '@/data/writes';
 import { useNavigationWriter } from '@/data/NavigationWriter';
-import { shortDay } from '@/domain/freshness';
+import { offlineWriteError, WriteRefusedError } from '@/data/writeIntent';
 import { formatMoney } from '@/domain/money';
 import { cashbackShare, formatAmount, noteRepeatsCard, rateText, whenOf } from '@/flow/card';
-import { txDeletePlan, txEditPlan, txFields, txProblems, type TxFields } from '@/flow/txPlan';
+import { TransactionEditor } from '@/flow/TransactionEditor';
+import { offerTransactionUndo } from '@/flow/transactionUndo';
+import { sameTransaction } from '@/flow/txDraft';
+import { txDeletePlan, txEditPlan, undoSource, type TxFields } from '@/flow/txPlan';
 import { useTheme } from '@/theme/theme';
-import { Field, Seg, toCents } from '@/ui/form';
 import { useMoney } from '@/ui/money';
 import { Screen } from '@/ui/Screen';
 import { useToast } from '@/ui/Toast';
@@ -31,50 +32,78 @@ function Loaded({ id }: { id: string }) {
   const cloud = useCloudData();
   const ready = cloud.status === 'ready' ? cloud : null;
   const tx = useTransaction(ready?.snapshot ?? null, ready?.portfolioId ?? null, id);
-  if (cloud.status !== 'ready' || tx === undefined) return <Screen><ActivityIndicator style={{ marginTop: 60 }} accessibilityLabel="Loading" /></Screen>;
-  if (!tx) return <Screen><Txt v="body" c="ink2" style={{ marginTop: 20 }}>This transaction isn’t here anymore. It may have been deleted.</Txt></Screen>;
-  return <Screen><Detail key={tx.id} tx={tx} now={cloud.now} portfolioId={cloud.portfolioId} categories={cloud.snapshot.categories} /></Screen>;
+  if (cloud.status === 'error') return (
+    <Screen>
+      <Txt c="ink2" accessibilityRole="alert" style={{ marginTop: 16 }}>{cloud.message}</Txt>
+      <Pressable onPress={cloud.retry} accessibilityRole="button" style={{ minHeight: 48, justifyContent: 'center' }}>
+        <Txt v="cardTitle">Try again</Txt>
+      </Pressable>
+    </Screen>
+  );
+  if (cloud.status === 'needsSpace') return <Screen><Txt c="ink2">Choose a space to see its transactions.</Txt></Screen>;
+  if (!ready || tx === undefined) return <Screen><ActivityIndicator style={{ marginTop: 60 }} accessibilityLabel="Loading" /></Screen>;
+  if (!tx) return <Screen><Txt c="ink2" style={{ marginTop: 20 }}>This transaction isn’t here anymore. It may have been deleted.</Txt></Screen>;
+  const canEdit = ready.space.role === 'owner' || ready.space.role === 'editor';
+  return (
+    <Screen>
+      <Detail key={`${ready.boot.profile.userId}:${ready.portfolioId}:${tx.id}:${canEdit}`} tx={tx}
+        now={ready.now} portfolioId={ready.portfolioId} categories={ready.snapshot.categories} canEdit={canEdit} />
+    </Screen>
+  );
 }
 
-function Detail({ tx, now, portfolioId, categories }: { tx: CloudTransaction; now: number; portfolioId: string; categories: { id: string; name: string; kind: 'income' | 'expense' }[] }) {
+type Intent = { kind: 'edit' | 'delete'; original: CloudTransaction };
+type Props = { tx: CloudTransaction; now: number; portfolioId: string; categories: CloudCategory[]; canEdit: boolean };
+
+function Detail({ tx, now, portfolioId, categories, canEdit }: Props) {
   const { c } = useTheme();
   const { mask } = useMoney();
-  const run = useWriter();
-  const navigationWrite = useNavigationWriter();
+  const convex = useConvex();
+  const write = useNavigationWriter();
   const navigation = useNavigation();
   const toast = useToast();
-  const [editing, setEditing] = useState(false);
-  const [confirming, setConfirming] = useState(false);
+  const [intent, setIntent] = useState<Intent | null>(null);
   const [busy, setBusy] = useState(false);
+  const pending = useRef(false);
   const [error, setError] = useState<string | null>(null);
-  const [form, setForm] = useState<TxFields>(() => txFields(tx));
-  const [amount, setAmount] = useState(() => (Math.abs(tx.amountMinor) / 100).toFixed(2));
-  const [day, setDay] = useState(() => shortDay(tx.occurredAt, 0));
   const income = tx.kind === 'income';
-  const category = categories.find((x) => x.id === tx.categoryId)?.name ?? null;
-  const parsedDay = day.trim() ? parseDate(day, new Date(now), 'past') : null;
-  const problems = [...txProblems(form), ...(parsedDay ? [] : ['Add a date, like 3 Oct.'])];
-  const choices = categories.filter((x) => x.kind === form.kind);
+  const category = categories.find(x => x.id === tx.categoryId && x.kind === tx.kind)?.name ?? null;
+  const changed = intent && !sameTransaction(tx, intent.original);
+  const cancel = () => { setError(null); setIntent(null); };
 
-  async function save() {
-    setBusy(true); setError(null);
+  async function submit(edit?: TxFields) {
+    if (!intent || changed || pending.current || !canEdit) return;
+    pending.current = true;
+    setBusy(true);
+    setError(null);
+    const original = intent.original;
+    const source = undoSource(original, categories, edit);
+    const plan = edit ? txEditPlan(source, edit) : txDeletePlan(source, portfolioId);
     try {
-      const keepTime = parsedDay && new Date(parsedDay.at).toDateString() === new Date(tx.occurredAt).toDateString();
-      const p = txEditPlan(tx, { ...form, occurredAt: keepTime ? tx.occurredAt : parsedDay!.at });
-      await run(p.apply);
-      setEditing(false);
-      toast({ text: `${form.description.trim()} saved`, action: { label: 'Undo', onPress: async () => { try { await navigationWrite(p.undo); } catch { toast({ text: 'Couldn’t undo that.' }); } } } });
-    } catch { setError('Couldn’t save. Check the details and try again.'); } finally { setBusy(false); }
-  }
-
-  async function remove() {
-    setBusy(true); setError(null);
-    try {
-      const p = txDeletePlan(tx, portfolioId);
-      await navigationWrite(p.apply);
-      if (navigation.isFocused()) { if (router.canGoBack()) router.back(); else router.replace('/'); }
-      toast({ text: `${tx.description} deleted`, action: { label: 'Undo', onPress: async () => { try { await navigationWrite(p.undo); } catch { toast({ text: 'Couldn’t undo that.' }); } } } });
-    } catch { setBusy(false); setConfirming(false); setError('Couldn’t delete. Try again.'); }
+      await write(plan.apply);
+      setIntent(null);
+      if (!edit && navigation.isFocused()) {
+        if (router.canGoBack()) router.back();
+        else router.replace('/flow');
+      }
+      offerTransactionUndo({
+        text: edit ? `${edit.description.trim()} saved` : `${original.description} deleted`,
+        op: plan.undo, edit, write, toast,
+        read: async () => {
+          if (!convex.connectionState().isWebSocketConnected) throw offlineWriteError();
+          return convex.query(api.transaction, { portfolioId, id: original.id });
+        },
+      });
+    } catch (e) {
+      const message = e instanceof WriteRefusedError
+        ? (e.reason === 'offline' ? 'You’re offline. Reconnect and try again.' : 'Your account or space changed. Reopen this transaction.')
+        : edit ? 'Couldn’t confirm the save. Check the details and try again.' : 'Couldn’t confirm the deletion. Try again.';
+      if (navigation.isFocused()) setError(message);
+      else toast({ text: message });
+    } finally {
+      pending.current = false;
+      setBusy(false);
+    }
   }
 
   return (
@@ -83,60 +112,49 @@ function Detail({ tx, now, portfolioId, categories }: { tx: CloudTransaction; no
       <Txt v="title" accessibilityRole="header" style={{ marginTop: 4 }}>{tx.description}</Txt>
       <Txt v="figure" style={{ marginTop: 10, fontSize: 34, lineHeight: 40, color: income ? c.upInk : c.ink }}>{mask((income ? '+' : '−') + formatMoney(Math.abs(tx.amountMinor), tx.currency, { cents: true }))}</Txt>
       <Txt v="body" c="ink2" style={{ marginTop: 6 }}>{whenOf(tx.occurredAt)}</Txt>
-      {!editing && <CardDetailsView tx={tx} category={category} />}
+      {intent?.kind !== 'edit' && <CardDetailsView tx={tx} category={category} />}
 
-      {editing && (
-        <View style={{ marginTop: 22, gap: 12 }}>
-          <Seg label="Kind" options={[['expense', 'Spent'], ['income', 'Received']]} value={form.kind} onChange={(k) => setForm((f) => ({ ...f, kind: k, categoryId: null }))} />
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
-            <Field label="What for" value={form.description} onChangeText={(t) => setForm((f) => ({ ...f, description: t }))} />
-            <Field label="Amount" numeric value={amount} onChangeText={(t) => { setAmount(t); setForm((f) => ({ ...f, amountCents: toCents(t) ?? 0 })); }} />
-            <Field label="Date" value={day} onChangeText={setDay} />
-          </View>
-          <View style={{ gap: 6 }}>
-            <Txt v="small" c="ink3">Category</Txt>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }} accessibilityRole="radiogroup">
-              {[{ id: null as string | null, name: 'None' }, ...choices].map((x) => (
-                <Pressable key={x.id ?? 'none'} onPress={() => setForm((f) => ({ ...f, categoryId: x.id }))} accessibilityRole="radio" aria-checked={form.categoryId === x.id} style={{ minHeight: 36, paddingHorizontal: 12, borderRadius: 999, justifyContent: 'center', backgroundColor: form.categoryId === x.id ? c.ink : c.s2 }}>
-                  <Txt v="small" style={{ fontFamily: 'Manrope_700Bold', color: form.categoryId === x.id ? c.bg : c.ink }}>{x.name}</Txt>
-                </Pressable>
-              ))}
-            </View>
-          </View>
-          <Seg label="Currency" options={[['EUR', '€ EUR'], ['USD', '$ USD']]} value={form.currency} onChange={(v) => setForm((f) => ({ ...f, currency: v }))} />
-          {problems.length > 0 && <Txt v="small" c="warn">{problems[0]}</Txt>}
-        </View>
+      {intent && tx.categoryId && !category && (
+        <Txt v="small" c="warn" style={{ marginTop: 16 }}>The old category is unavailable. Undo can’t reassign it.</Txt>
       )}
-      {error && <Txt v="body" style={{ color: c.down, marginTop: 14 }} accessibilityRole="alert">{error}</Txt>}
-
-      {confirming ? (
-        <View style={{ marginTop: 22, padding: 16, borderRadius: 18, backgroundColor: c.s1, gap: 10 }}>
+      {!canEdit ? (
+        <Txt c="ink2" style={{ marginTop: 16 }}>You have read-only access to this space.</Txt>
+      ) : changed && !busy ? (
+        <View style={{ marginTop: 16, padding: 16, borderRadius: 18, backgroundColor: c.s1 }}>
+          <Txt c="warn" accessibilityRole="alert">This transaction changed while it was open. Review the latest details before trying again.</Txt>
+          <Pressable onPress={cancel} accessibilityRole="button" style={{ minHeight: 48, justifyContent: 'center' }}>
+            <Txt v="cardTitle">Review change</Txt>
+          </Pressable>
+        </View>
+      ) : intent?.kind === 'edit' ? (
+        <TransactionEditor original={intent.original} now={now} categories={categories} busy={busy} onSave={submit} onCancel={cancel} />
+      ) : intent?.kind === 'delete' ? (
+        <View style={{ marginTop: 24, padding: 16, borderRadius: 18, backgroundColor: c.s1, gap: 12 }}>
           <Txt v="cardTitle">Delete this transaction?</Txt>
-          <Txt v="body" c="ink2">It leaves this month’s flow now. You can undo for a few seconds.</Txt>
-          <View style={{ flexDirection: 'row', gap: 4 }}>
-            <Pressable onPress={remove} disabled={busy} accessibilityRole="button" style={{ minHeight: 44, paddingHorizontal: 18, borderRadius: 999, backgroundColor: c.down, justifyContent: 'center' }}>
-              {busy ? <ActivityIndicator color={c.onDown} /> : <Txt v="body" style={{ color: c.onDown, fontFamily: 'Manrope_700Bold' }}>Delete</Txt>}
+          <Txt c="ink2">It will leave this month’s flow. Undo is available for a few seconds.</Txt>
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <Pressable onPress={() => submit()} disabled={busy} accessibilityLabel="Delete" accessibilityRole="button"
+              style={{ minHeight: 48, paddingHorizontal: 20, borderRadius: 999, backgroundColor: c.down, justifyContent: 'center' }}>
+              {busy ? <ActivityIndicator color={c.onDown} /> : <Txt v="cardTitle" c="onDown">Delete</Txt>}
             </Pressable>
-            <Pressable onPress={() => setConfirming(false)} accessibilityRole="button" style={{ minHeight: 44, paddingHorizontal: 14, justifyContent: 'center' }}><Txt v="body" style={{ fontFamily: 'Manrope_700Bold' }}>Cancel</Txt></Pressable>
+            <Pressable onPress={cancel} disabled={busy} accessibilityRole="button" style={{ minHeight: 48, paddingHorizontal: 16, justifyContent: 'center' }}>
+              <Txt v="cardTitle">Cancel</Txt>
+            </Pressable>
           </View>
         </View>
       ) : (
-        <View style={{ marginTop: 22, flexDirection: 'row', gap: 4 }}>
-          {editing ? (
-            <>
-              <Pressable onPress={save} disabled={busy || problems.length > 0} accessibilityRole="button" aria-disabled={busy || problems.length > 0} style={{ minHeight: 44, paddingHorizontal: 20, borderRadius: 999, backgroundColor: c.ink, justifyContent: 'center', opacity: problems.length ? 0.4 : 1 }}>
-                {busy ? <ActivityIndicator color={c.bg} /> : <Txt v="body" c="bg" style={{ fontFamily: 'Manrope_700Bold' }}>Save</Txt>}
-              </Pressable>
-              <Pressable onPress={() => { setEditing(false); setForm(txFields(tx)); setError(null); }} accessibilityRole="button" style={{ minHeight: 44, paddingHorizontal: 14, justifyContent: 'center' }}><Txt v="body" style={{ fontFamily: 'Manrope_700Bold' }}>Cancel</Txt></Pressable>
-            </>
-          ) : (
-            <>
-              <Pressable onPress={() => { setForm(txFields(tx)); setAmount((Math.abs(tx.amountMinor) / 100).toFixed(2)); setDay(shortDay(tx.occurredAt, 0)); setEditing(true); }} accessibilityRole="button" style={{ minHeight: 44, paddingHorizontal: 20, borderRadius: 999, backgroundColor: c.ink, justifyContent: 'center' }}><Txt v="body" c="bg" style={{ fontFamily: 'Manrope_700Bold' }}>Edit</Txt></Pressable>
-              <Pressable onPress={() => setConfirming(true)} accessibilityRole="button" style={{ minHeight: 44, paddingHorizontal: 14, justifyContent: 'center' }}><Txt v="body" style={{ fontFamily: 'Manrope_700Bold', color: c.down }}>Delete</Txt></Pressable>
-            </>
-          )}
+        <View style={{ marginTop: 24, flexDirection: 'row', gap: 8 }}>
+          <Pressable onPress={() => setIntent({ kind: 'edit', original: tx })} accessibilityRole="button"
+            style={{ minHeight: 48, paddingHorizontal: 20, borderRadius: 999, backgroundColor: c.ink, justifyContent: 'center' }}>
+            <Txt v="cardTitle" c="bg">Edit</Txt>
+          </Pressable>
+          <Pressable onPress={() => setIntent({ kind: 'delete', original: tx })} accessibilityRole="button"
+            style={{ minHeight: 48, paddingHorizontal: 16, justifyContent: 'center' }}>
+            <Txt v="cardTitle" c="down">Delete</Txt>
+          </Pressable>
         </View>
       )}
+      {error && !changed && <Txt c="down" style={{ marginTop: 12 }} accessibilityRole="alert">{error}</Txt>}
     </View>
   );
 }
@@ -144,7 +162,7 @@ function Detail({ tx, now, portfolioId, categories }: { tx: CloudTransaction; no
 /** What the card statement says about a purchase: card, charge and rate, cashback, merchant. */
 function CardDetailsView({ tx, category }: { tx: CloudTransaction; category: string | null }) {
   const { c } = useTheme();
-  const { mask } = useMoney();
+  const { mask, hidden } = useMoney();
   const card = tx.card;
   const rate = rateText(tx);
   const share = cashbackShare(tx);
@@ -154,15 +172,15 @@ function CardDetailsView({ tx, category }: { tx: CloudTransaction; category: str
   if (card?.merchant) rows.push(['Merchant', card.merchant]);
   if (card?.mccName || card?.mcc) rows.push(['Merchant type', [card.mccName, card.mcc ? `MCC ${card.mcc}` : null].filter(Boolean).join(' · ')]);
   rows.push(['Category', category ?? 'None']);
-  if (tx.notes && !noteRepeatsCard(tx)) rows.push(['Note', tx.notes]);
+  if (tx.notes && !noteRepeatsCard(tx)) rows.push(['Note', mask(tx.notes)]);
   if (card) rows.push(['Source', [`${card.issuer} statement`, card.status?.toLowerCase()].filter(Boolean).join(', ')]);
   return (
     <View style={{ marginTop: 16, gap: 14 }}>
       {card && (
         <View style={{ padding: 16, borderRadius: 18, backgroundColor: c.s1, gap: 12 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-            <View style={{ width: 34, height: 22, borderRadius: 5, backgroundColor: c.s2, borderWidth: 1, borderColor: c.line2, alignItems: 'center', justifyContent: 'center' }}>
-              <Txt v="label" c="ink2" style={{ fontSize: 9 }}>CARD</Txt>
+            <View style={{ width: 48, height: 24, borderRadius: 5, backgroundColor: c.s2, borderWidth: 1, borderColor: c.line2, alignItems: 'center', justifyContent: 'center' }}>
+              <Txt v="label" c="ink2">CARD</Txt>
             </View>
             <View style={{ flex: 1 }}>
               <Txt v="cardTitle">{card.issuer} card{card.last4 ? ` ••${card.last4}` : ''}</Txt>
@@ -175,14 +193,14 @@ function CardDetailsView({ tx, category }: { tx: CloudTransaction; category: str
                 <View style={{ flex: 1, padding: 12, borderRadius: 14, backgroundColor: c.s2, gap: 2 }}>
                   <Txt v="label" c="ink2">CHARGED</Txt>
                   <Txt v="figure" style={{ fontSize: 15 }}>{mask(formatAmount(charged.amount, charged.currency))}</Txt>
-                  {rate && <Txt v="small" c="ink2">{rate}</Txt>}
+                  {!hidden && rate && <Txt v="small" c="ink2">{rate}</Txt>}
                 </View>
               )}
               {card.cashback && (
                 <View style={{ flex: 1, padding: 12, borderRadius: 14, backgroundColor: c.upBg, gap: 2 }}>
                   <Txt v="label" c="upInk">CASHBACK</Txt>
                   <Txt v="figure" style={{ fontSize: 15, color: c.upInk }}>{mask(`+${formatAmount(card.cashback.amount, card.cashback.currency)}`)}</Txt>
-                  {share !== null && <Txt v="small" c="ink2">{(share * 100).toFixed(1)}% back</Txt>}
+                  {!hidden && share !== null && <Txt v="small" c="ink2">{(share * 100).toFixed(1)}% back</Txt>}
                 </View>
               )}
             </View>

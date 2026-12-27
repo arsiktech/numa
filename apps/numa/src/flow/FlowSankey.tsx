@@ -20,13 +20,27 @@ export function Sankey({ layout, focus, onFocus }: { layout: SankeyLayout; focus
   const toggle = (id: string) => onFocus(focus === id ? null : id);
 
   const label = (n: SankeyNode) => {
-    const room = n.h >= 30 ? 2 : n.h >= 15 ? 1 : 0;
-    if (!room) return null;
-    const style = { position: 'absolute' as const, top: n.y + n.h / 2 - (room === 2 ? 17 : 9), maxWidth: layout.width / 2 - 26, ...(n.side === 'left' ? { left: 12 } : { right: 12, alignItems: 'flex-end' as const }) };
+    if (n.h < 18) return null;
+    const canFollow = n.kind === 'in' || n.kind === 'out';
+    const amount = money(n.cents, { cents: n.cents % 100 !== 0 });
+    const height = Math.max(n.h, 44);
+    const style = {
+      position: 'absolute' as const, top: n.y + (n.h - height) / 2, height, justifyContent: 'center' as const,
+      maxWidth: layout.width / 2 - 26,
+      ...(n.side === 'left' ? { left: 12 } : { right: 12, alignItems: 'flex-end' as const }),
+    };
+    const text = (
+      <>
+        <Txt v="small" numberOfLines={1} style={{ fontFamily: 'Manrope_700Bold' }}>{n.label}</Txt>
+        {n.h >= 38 && <Txt v="figureSm" numberOfLines={1}>{amount}</Txt>}
+      </>
+    );
+    // Balancing lines have no transactions. Narrow labels must not steal taps from adjacent ribbons.
+    if (!canFollow || n.h < 44) return <View key={n.id} style={style} pointerEvents="none">{text}</View>;
     return (
-      <Pressable key={n.id} onPress={() => toggle(n.id)} accessibilityRole="button" aria-selected={focus === n.id} accessibilityLabel={`${n.label}, ${hidden ? 'amount hidden' : money(n.cents)}. ${focus === n.id ? 'Following' : 'Follow this stream'}`} hitSlop={{ top: 14, bottom: 14, left: 8, right: 8 }} style={[style, { minHeight: 44, justifyContent: 'center' }]}>
-        <Txt v="small" numberOfLines={1} style={{ fontFamily: 'Manrope_700Bold', color: n.kind === 'kept' ? c.upInk : n.kind === 'savings' ? c.down : c.ink }}>{n.label}</Txt>
-        {room === 2 && <Txt v="figureSm" c="ink2" numberOfLines={1}>{money(n.cents)}</Txt>}
+      <Pressable key={n.id} onPress={() => toggle(n.id)} accessibilityRole="button" accessibilityState={{ selected: focus === n.id }}
+        accessibilityLabel={`${n.label}, ${hidden ? 'amount hidden' : amount}. ${focus === n.id ? 'Following' : 'Follow this stream'}`} style={style}>
+        {text}
       </Pressable>
     );
   };
@@ -34,7 +48,7 @@ export function Sankey({ layout, focus, onFocus }: { layout: SankeyLayout; focus
   return (
     <Animated.View entering={reduce ? undefined : FadeIn.duration(600)} style={{ width: layout.width, height: layout.height }}>
       <Svg width={layout.width} height={layout.height}>
-        {layout.ribbons.map((r, i) => <Path key={r.id} d={r.d} fill={fill(r.kind, i)} opacity={opacity(r.id, r.kind)} onPress={() => toggle(r.id)} />)}
+        {layout.ribbons.map((r, i) => <Path key={r.id} d={r.d} fill={fill(r.kind, i)} opacity={opacity(r.id, r.kind)} onPress={r.kind === 'in' || r.kind === 'out' ? () => toggle(r.id) : undefined} />)}
         {layout.left.map((n) => <Rect key={n.id} x={0} y={n.y} width={6} height={n.h} rx={2} fill={n.kind === 'savings' ? c.down : c.ink} opacity={focus && focus !== n.id ? 0.3 : 1} />)}
         {layout.right.map((n) => <Rect key={n.id} x={layout.width - 6} y={n.y} width={6} height={n.h} rx={2} fill={n.kind === 'kept' ? c.up : c.ink} opacity={focus && focus !== n.id ? 0.3 : 1} />)}
         <Rect x={layout.center.x} y={layout.center.y} width={6} height={layout.center.h} rx={2} fill={c.ink} />
