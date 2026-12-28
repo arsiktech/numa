@@ -69,7 +69,7 @@ function CloudPlan() {
 /** Plan's page inside the shared pinned bar. */
 function Shell({ children, demo = false }: { children: React.ReactNode; demo?: boolean }) {
   return (
-    <PinnedScreen maxWidth={760} keyboard
+    <PinnedScreen title="Plan" maxWidth={760} keyboard
       nav={(compact) => compact
         ? <Txt v="body" accessibilityRole="header" numberOfLines={1} style={{ fontFamily: 'Manrope_700Bold', fontSize: 17 }} maxFontSizeMultiplier={1.2}>Plan</Txt>
         : <Txt v="title" accessibilityRole="header">Plan</Txt>}

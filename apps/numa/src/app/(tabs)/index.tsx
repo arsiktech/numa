@@ -143,7 +143,7 @@ function HomeView({ model, range, setRange, canSignIn }: { model: HomeModel; ran
   const { set } = usePrefs();
   const demo = model.status === 'ready' && model.source === 'demo';
   const shell = (children: React.ReactNode) => (
-    <PinnedScreen nav={(compact) => <LensTabs lens={lens} setLens={setLens} wide={wide} compact={compact} />}
+    <PinnedScreen title="Home" nav={(compact) => <LensTabs lens={lens} setLens={setLens} wide={wide} compact={compact} />}
       buttons={(compact) => <BarButtons demo={demo} onDemo={canSignIn ? () => set('demo', false) : undefined} compact={compact} />}>
       {children}
     </PinnedScreen>

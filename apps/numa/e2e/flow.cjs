@@ -1,4 +1,5 @@
 const { launch, watchErrors, signUp, signIn, client, checker, euro, wait, DAY, APP, outDir } = require('./lib.cjs');
+const checkFlowKeyboard = require('./flow-keyboard.cjs');
 const OUT = outDir('flow');
 const EMAIL = `qa-flow-${Date.now()}@example.com`;
 const { check, finish } = checker();
@@ -115,6 +116,9 @@ const { check, finish } = checker();
   await wait(900);
   await w.screenshot({ path: OUT + '/04-flow-light-1440.png', fullPage: true });
   check('wide light Flow renders', (await w.locator('body').innerText()).includes('Every month'));
+
+  await checkFlowKeyboard(page);
+  await checkFlowKeyboard(w);
 
   // The app keeps only the last weeks of transactions loaded; an older one is read on its own.
   const oldId = await add('Old invoice', 'income', 750, now - 100 * DAY);

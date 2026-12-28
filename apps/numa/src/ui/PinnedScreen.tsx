@@ -50,7 +50,8 @@ export function BarButtons({ demo, onDemo, compact }: { demo: boolean; onDemo?: 
  * it folds into one line, with the app's square icon in place of the mark. Wide screens keep the
  * sidebar and render `nav` inline.
  */
-export function PinnedScreen({ nav, buttons, children, maxWidth = 1240, keyboard }: {
+export function PinnedScreen({ title, nav, buttons, children, maxWidth = 1240, keyboard }: {
+  title: string;
   nav: (compact: boolean) => ReactNode;
   buttons: (compact: boolean) => ReactNode;
   children: ReactNode;
@@ -68,7 +69,7 @@ export function PinnedScreen({ nav, buttons, children, maxWidth = 1240, keyboard
 
   if (wide) {
     return (
-      <ScrollView style={{ flex: 1, backgroundColor: c.bg }} keyboardShouldPersistTaps={keyboard ? 'handled' : undefined} contentContainerStyle={{ paddingHorizontal: 40, paddingTop: 22, paddingBottom: 60 }}>
+      <ScrollView role="main" accessibilityLabel={title} style={{ flex: 1, backgroundColor: c.bg }} keyboardShouldPersistTaps={keyboard ? 'handled' : undefined} contentContainerStyle={{ paddingHorizontal: 40, paddingTop: 22, paddingBottom: 60 }}>
         <View style={{ width: '100%', maxWidth, alignSelf: 'center' }}>
           {/* When the column is too narrow for both (a panel open beside it), the buttons drop to their own line instead of covering the screen's row. */}
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: 12, marginBottom: 14 }}>
@@ -85,7 +86,7 @@ export function PinnedScreen({ nav, buttons, children, maxWidth = 1240, keyboard
   const fade = (ms: number) => (reduce ? undefined : FadeIn.duration(ms));
   // The scroll view is the screen's root: iOS looks for it there to shrink the tab bar while scrolling down.
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: c.bg }} scrollEventThrottle={16} keyboardShouldPersistTaps={keyboard ? 'handled' : undefined} automaticallyAdjustKeyboardInsets={keyboard}
+    <ScrollView role="main" accessibilityLabel={title} style={{ flex: 1, backgroundColor: c.bg }} scrollEventThrottle={16} keyboardShouldPersistTaps={keyboard ? 'handled' : undefined} automaticallyAdjustKeyboardInsets={keyboard}
       onScroll={(e) => {
         const y = e.nativeEvent.contentOffset.y;
         if (!compact && y > COLLAPSE_AT) setCompact(true);

@@ -40,6 +40,7 @@ const NavItem = forwardRef<RNView, ItemProps>(function NavItem({ isFocused, labe
   return (
     <Pressable ref={ref} {...props} {...choiceKeys(!!isFocused)} accessibilityRole="tab" accessibilityLabel={label} aria-selected={isFocused} style={({ pressed }) => ({ width: 60, height: 48, borderRadius: 999, alignItems: 'center', justifyContent: 'center', backgroundColor: isFocused ? c.s2 : 'transparent', opacity: pressed ? 0.72 : 1 })}>
       {icon(color)}
+      <Txt v="small" style={{ color, fontSize: 11, lineHeight: 14, fontFamily: 'Manrope_700Bold' }}>{label}</Txt>
     </Pressable>
   );
 });
@@ -77,8 +78,10 @@ const NavContainer = forwardRef<RNView, ContainerProps>(function NavContainer({ 
   }
   const glass = Platform.OS === 'web' ? ({ backdropFilter: 'blur(22px) saturate(1.4)' } as object) : {};
   return (
-    <View ref={ref} {...props} accessibilityRole="tablist" accessibilityLabel="Main" style={[style, { position: 'absolute', zIndex: 10, elevation: 10, left: 20, right: 92, bottom, height: 62, borderRadius: 31, flexDirection: 'row', justifyContent: 'space-around', alignItems: 'center', backgroundColor: c.glass, borderWidth: 1, borderColor: c.glassBorder, shadowColor: '#000', shadowOpacity: 0.35, shadowRadius: 24, shadowOffset: { width: 0, height: 10 } }, glass]}>
-      {children}
+    <View ref={ref} {...props} role="navigation" accessibilityLabel="Main" style={[style, { position: 'absolute', zIndex: 10, elevation: 10, left: 20, right: 92, bottom, height: 62, borderRadius: 31, flexDirection: 'row', justifyContent: 'space-around', alignItems: 'center', backgroundColor: c.glass, borderWidth: 1, borderColor: c.glassBorder, shadowColor: '#000', shadowOpacity: 0.35, shadowRadius: 24, shadowOffset: { width: 0, height: 10 } }, glass]}>
+      <View accessibilityRole="tablist" accessibilityLabel="Main" style={{ flex: 1, flexDirection: 'row', justifyContent: 'space-around', alignItems: 'center' }}>
+        {children}
+      </View>
     </View>
   );
 });

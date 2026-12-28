@@ -74,7 +74,7 @@ function PageTitle({ text, compact }: { text: string; compact: boolean }) {
 /** Flow's page inside the shared pinned bar. `nav` replaces the plain title once a month is shown. */
 function Shell({ children, nav, demo = false }: { children: React.ReactNode; nav?: (compact: boolean) => React.ReactNode; demo?: boolean }) {
   return (
-    <PinnedScreen maxWidth={1040} nav={nav ?? ((compact) => <PageTitle text="Flow" compact={compact} />)} buttons={(compact) => <BarButtons demo={demo} compact={compact} />}>
+    <PinnedScreen title="Flow" maxWidth={1040} nav={nav ?? ((compact) => <PageTitle text="Flow" compact={compact} />)} buttons={(compact) => <BarButtons demo={demo} compact={compact} />}>
       {children}
     </PinnedScreen>
   );

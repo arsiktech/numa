@@ -257,7 +257,7 @@ export default function SignIn() {
 
   return (
     <KeyboardAvoidingView behavior={Platform.OS === 'web' ? undefined : 'padding'} style={{ flex: 1, backgroundColor: c.bg }}>
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, paddingTop: insets.top + 24, paddingBottom: insets.bottom + 24, paddingHorizontal: 20 }}>
+      <ScrollView role="main" accessibilityLabel="Account access" keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, paddingTop: insets.top + 24, paddingBottom: insets.bottom + 24, paddingHorizontal: 20 }}>
         <View style={{ flex: 1, width: '100%', maxWidth: 420, alignSelf: 'center' }}>
           <View style={{ marginLeft: -12 }}><Wordmark /></View>
           <View style={{ flex: 1, justifyContent: 'center', paddingVertical: 24 }}>

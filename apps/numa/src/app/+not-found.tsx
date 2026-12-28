@@ -12,7 +12,7 @@ export default function NotFound() {
     if (Platform.OS === 'web') document.getElementById('numa-startup')?.remove();
   }, []);
   return (
-    <View style={{ flex: 1, backgroundColor: c.bg, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
+    <View role="main" style={{ flex: 1, backgroundColor: c.bg, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
       <View style={{ width: '100%', maxWidth: 420, gap: 16 }}>
         <Txt v="title" accessibilityRole="header">Page could not be found</Txt>
         <Txt v="body" c="ink2">That address is not in Numa Pro.</Txt>
