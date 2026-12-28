@@ -39,6 +39,8 @@ export function SpendCalendar({ cal, now, selected, onSelect }: { cal: MonthCale
   const { c } = useTheme();
   const { money, hidden } = useMoney();
   const reduce = useReducedMotion();
+  // On web, an entering animation hides the day from Tab until its delay elapses.
+  const animateDays = Platform.OS !== 'web' && !reduce;
   const [entry, setEntry] = useState(() => selected ?? cal.days.findLast(d => d.at <= now)?.day ?? 1);
   const dayKeys = (day: number) => Platform.OS !== 'web' ? {} : {
     tabIndex: day === entry ? 0 as const : -1 as const,
@@ -76,7 +78,7 @@ export function SpendCalendar({ cal, now, selected, onSelect }: { cal: MonthCale
       {rows.map((row, r) => (
         <View key={r} style={{ flexDirection: 'row', gap: GAP }}>
           {row.map((d, i) => d === null ? <View key={i} style={{ flex: 1 }} /> : (
-            <Animated.View key={i} style={{ flex: 1 }} entering={reduce ? undefined : FadeIn.duration(duration.morph).delay(d.day * 14)}>
+            <Animated.View key={i} style={{ flex: 1 }} entering={animateDays ? FadeIn.duration(duration.morph).delay(d.day * 14) : undefined}>
               <Pressable onPress={() => onSelect(selected === d.day ? null : d.day)} accessibilityRole="button" {...toggleState(selected === d.day)} {...dayKeys(d.day)}
                 accessibilityLabel={`${dayName(d.at)}: ${spendLabel(d)}${d.income ? ', money came in' : ''}`}
                 style={{ minHeight: 48, borderRadius: 10, paddingVertical: 4, paddingHorizontal: 2, justifyContent: 'space-between', backgroundColor: shades[d.level], borderWidth: 2, borderColor: selected === d.day ? c.ink : 'transparent' }}>
