@@ -304,7 +304,7 @@ function Ready({ model, range, setRange, lens, shell, wide }: { model: Extract<H
 
   const panelOpen = usePanelOpen();
   // Dragging the chart re-renders this screen on every move. These sections don't follow the finger.
-  const teaser = useMemo(() => <MonthTeaser month={model.month} flow={model.flow} />, [model.month, model.flow]);
+  const teaser = useMemo(() => <MonthTeaser month={model.month} flow={model.flow} missing={model.monthMissing} />, [model.month, model.flow, model.monthMissing]);
   const cloudTeasers = model.source === 'cloud' && !model.empty;
   const moneyMap = useMemo(() => (cloudTeasers ? <MoneyMapTeaser /> : null), [cloudTeasers]);
   const earnings = useMemo(() => (cloudTeasers ? <EarningsTeaser style={wide ? undefined : { marginTop: 12 }} /> : null), [cloudTeasers, wide]);

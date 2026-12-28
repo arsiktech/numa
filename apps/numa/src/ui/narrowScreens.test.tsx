@@ -1,6 +1,9 @@
 import { View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { fromSnapshot } from '@/data/fromSnapshot';
+import { summarizeFlow } from '@/domain/flow';
+import { MonthTeaser } from './MonthTeaser';
 import { usePrefs } from '@/state/prefs';
 import { ThemeProvider } from '@/theme/theme';
 import { FitLine, scaleType } from './FitLine';
@@ -101,4 +104,23 @@ describe('PressableLink', () => {
     expect(control.props.style({ pressed: false })).toEqual(look(false));
     expect(control.props.style({ pressed: true })).toEqual(look(true));
   });
+});
+
+it('distinguishes a purchase awaiting FX from an empty month, then shows the converted cents', async () => {
+  jest.mocked(usePrefs).mockReturnValue({ hideAmounts: false, theme: 'light' } as ReturnType<typeof usePrefs>);
+  const now = new Date(2026, 9, 12);
+  async function render(usdPerEur: number | null) {
+    const home = fromSnapshot({
+      portfolio: { id: 'p', name: 'Example', defaultCurrency: 'EUR' },
+      assets: [], holdings: [], liabilities: [], categories: [], wealthSnapshots: [],
+      transactions: [{ id: 't', kind: 'expense', description: 'Lunch', amountMinor: -1234, currency: 'USD', occurredAt: now.getTime(), accountId: null, categoryId: null, notes: null }],
+    }, usdPerEur ? { usdPerEur, asOf: '2026-10-12' } : null, now);
+    const card = <ThemeProvider><MonthTeaser month={home.month.month} flow={summarizeFlow(home.month)} missing={home.monthMissing} /></ThemeProvider>;
+    await act(async () => { if (usdPerEur) tree.update(card); else tree = create(card); });
+    return tree.root.findByType(PressableLink).props.accessibilityLabel;
+  }
+  const pending = await render(null);
+  expect(pending).toContain('Waiting for an exchange rate');
+  expect(pending).not.toMatch(/Nothing logged|€0/);
+  expect(await render(2)).toContain('out €6.17');
 });
