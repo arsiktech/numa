@@ -28,9 +28,10 @@ export const openParty = (key: string) => router.push({ pathname: '/person/[key]
 
 function Row({ dot, name, tag, detail, cents, onPress, last }: { dot: keyof Palette; name: string; tag?: string; detail: string; cents: number | null; onPress?: () => void; last: boolean }) {
   const { c } = useTheme();
-  const { money } = useMoney();
+  const { money, mask } = useMoney();
+  const description = mask(detail);
   return (
-    <Pressable onPress={onPress} disabled={!onPress} accessibilityRole={onPress ? 'link' : undefined} accessibilityLabel={`${name}, ${cents === null ? 'no value' : money(cents)}. ${detail}`}
+    <Pressable onPress={onPress} disabled={!onPress} accessibilityRole={onPress ? 'link' : undefined} accessibilityLabel={`${name}, ${cents === null ? 'no value' : money(cents)}. ${description}`}
       style={{ minHeight: 56, paddingVertical: 9, flexDirection: 'row', alignItems: 'center', gap: 10, borderBottomWidth: last ? 0 : 1, borderBottomColor: c.line2 }}>
       <View style={{ width: 9, height: 9, borderRadius: 3, backgroundColor: c[dot] as string }} />
       <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
@@ -38,7 +39,7 @@ function Row({ dot, name, tag, detail, cents, onPress, last }: { dot: keyof Pale
           <Txt v="body" style={{ fontFamily: 'Manrope_600SemiBold', flexShrink: 1 }} numberOfLines={1}>{name}</Txt>
           {tag && <View style={{ paddingHorizontal: 7, minHeight: 20, borderRadius: 999, backgroundColor: c.s2, justifyContent: 'center' }}><Txt v="label" c="ink2" style={{}}>{tag}</Txt></View>}
         </View>
-        <Txt v="small" c="ink2" numberOfLines={1}>{detail}</Txt>
+        <Txt v="small" c="ink2" numberOfLines={1}>{description}</Txt>
       </View>
       <Txt v="figureSm" style={{}}>{cents === null ? '—' : money(cents)}</Txt>
       {onPress && <Txt v="body" c="ink3">›</Txt>}
@@ -72,9 +73,9 @@ function Map({ map }: { map: MoneyMap }) {
   const total = map.ownCents + map.owedToYouCents + map.youOweCents;
   return (
     <Screen>
-      <Txt v="label" c="ink3" style={{ marginTop: 6 }}>MONEY MAP</Txt>
+      <Txt v="label" c="ink3" accessibilityRole="header" style={{ marginTop: 6 }}>MONEY MAP</Txt>
       <FitLine style={{ marginTop: 6 }}>
-        {(k) => <Txt v="figure" accessibilityRole="header" style={{ ...scaleType({ fontSize: 40, lineHeight: 46 }, k), flexShrink: 0 }}>{money(map.netCents, { cents: true })}</Txt>}
+        {(k) => <Txt v="figure" style={{ ...scaleType({ fontSize: 40, lineHeight: 46 }, k), flexShrink: 0 }}>{money(map.netCents, { cents: true })}</Txt>}
       </FitLine>
       <Txt v="body" c="ink2">What’s left after every debt is paid</Txt>
       {total > 0 && (

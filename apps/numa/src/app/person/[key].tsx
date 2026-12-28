@@ -51,7 +51,7 @@ function RecordRow({ r, last }: { r: PartyRecord; last: boolean }) {
   const { c } = useTheme();
   const { money, mask } = useMoney();
   return (
-    <Pressable onPress={() => router.push(r.open as never)} accessibilityRole="link" accessibilityLabel={`${r.amount}, ${r.name}. Open`}
+    <Pressable onPress={() => router.push(r.open as never)} accessibilityRole="link" accessibilityLabel={`${mask(r.amount)}, ${r.name}. Open`}
       style={{ minHeight: 54, paddingVertical: 8, flexDirection: 'row', alignItems: 'center', gap: 10, borderBottomWidth: last ? 0 : 1, borderBottomColor: c.line2 }}>
       <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
         <Txt v="body" style={{ fontFamily: 'Manrope_600SemiBold' }} numberOfLines={1}>{mask(r.amount)}</Txt>
@@ -119,7 +119,7 @@ function Detail({ party, state }: { party: Party; state: Extract<MoneyMapState, 
       <Txt v="label" c="ink3" style={{ marginTop: 6 }}>{kindLabel}</Txt>
       <Txt v="title" accessibilityRole="header" style={{ marginTop: 4 }}>{party.name}</Txt>
       <Txt v="figure" style={{ marginTop: 8, fontSize: 34, lineHeight: 40, color: byYou ? c.down : c.upInk }}>{party.cents === null ? '—' : money(party.cents, { cents: true })}</Txt>
-      <Txt v="body" c="ink2">{party.detail}</Txt>
+      <Txt v="body" c="ink2">{mask(party.detail)}</Txt>
       {party.unknown > 0 && <Txt v="small" c="warn" style={{ marginTop: 4 }}>{party.unknown} without a value {party.unknown === 1 ? 'is' : 'are'} left out.</Txt>}
 
       <Card title={byYou ? (person ? 'Debts' : 'Loans') : 'Money lent'}>

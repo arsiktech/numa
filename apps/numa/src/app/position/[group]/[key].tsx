@@ -68,7 +68,7 @@ function Detail({ position, demo, now }: { position: Position; demo: boolean; no
       <Txt v="label" c="ink3" style={{ marginTop: 24 }} accessibilityRole="header">WHERE IT IS</Txt>
       {/* The split as one bar: each place's width is its share. */}
       {known.length > 1 && total > 0 && (
-        <View style={{ flexDirection: 'row', gap: 2, height: 14, borderRadius: 7, overflow: 'hidden', marginTop: 10 }} accessibilityLabel={known.map((p) => `${p.where} ${Math.round(((p.valueCents ?? 0) / total) * 100)} percent`).join(', ')}>
+        <View style={{ flexDirection: 'row', gap: 2, height: 14, borderRadius: 7, overflow: 'hidden', marginTop: 10 }} accessible accessibilityRole="image" accessibilityLabel={known.map((p) => `${p.where} ${Math.round(((p.valueCents ?? 0) / total) * 100)} percent`).join(', ')}>
           {known.map((p, i) => <View key={p.itemId + i} style={{ flexGrow: p.valueCents ?? 0, flexBasis: 0, backgroundColor: color, opacity: Math.max(0.4, 1 - i * 0.2) }} />)}
         </View>
       )}
