@@ -40,3 +40,16 @@ export function versusAverage(day: CalendarDay, averageCents: number): string | 
   const x = day.spentCents / averageCents;
   return x >= 1.05 ? `${x.toFixed(1)}× your daily average` : x <= 0.95 ? `${Math.round((1 - x) * 100)}% under your daily average` : 'About your daily average';
 }
+
+/** One day horizontally, one week vertically. Never change the month or filter by moving focus. */
+export function calendarTarget(day: number, last: number, key: string): number | null {
+  switch (key) {
+    case 'Home': return 1;
+    case 'End': return last;
+    case 'ArrowLeft': return Math.max(1, day - 1);
+    case 'ArrowRight': return Math.min(last, day + 1);
+    case 'ArrowUp': return day > 7 ? day - 7 : day;
+    case 'ArrowDown': return day + 7 <= last ? day + 7 : day;
+    default: return null;
+  }
+}

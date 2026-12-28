@@ -35,6 +35,7 @@ type FlowData = {
   fx: FxRate | null;
   recurring: RecurringRow[];
   portfolioId: string | null;
+  canAdd: boolean;
 };
 
 export default function FlowScreen() {
@@ -43,7 +44,7 @@ export default function FlowScreen() {
 
 function DemoFlow() {
   const now = new Date(2026, 9, 11, 12).getTime();
-  return <FlowView data={{ currency: 'EUR', now, months: [monthOf(now)], categories: [], fx: null, recurring: [], portfolioId: null }} />;
+  return <FlowView data={{ currency: 'EUR', now, months: [monthOf(now)], categories: [], fx: null, recurring: [], portfolioId: null, canAdd: false }} />;
 }
 
 function CloudFlow() {
@@ -54,6 +55,7 @@ function CloudFlow() {
     const currency = cloud.data.currency;
     const date = new Date(now);
     return {
+      canAdd: cloud.space.role === 'owner' || cloud.space.role === 'editor',
       currency, now, portfolioId: cloud.portfolioId, months: availableMonths(snapshot.transactions, date, snapshot.oldestTransactionAt),
       categories: snapshot.categories, fx, recurring: recurringRows(snapshot.recurring ?? [], currency, fx, now),
     };
@@ -94,6 +96,8 @@ function FlowView({ data }: { data: FlowData }) {
     return next === months.length - 1 ? null : months[next] ?? previous;
   });
   const props = { data, month, lens, setLens };
+  const label = monthName(month, new Date(data.now));
+  const title = <Txt v="body" style={{ fontFamily: 'Manrope_700Bold', minWidth: 96, textAlign: 'center' }} maxFontSizeMultiplier={1.4}>{label}</Txt>;
   return (
     <CurrencyScope currency={data.currency}>
       <Shell demo={!portfolioId} nav={(compact) => (
@@ -101,7 +105,13 @@ function FlowView({ data }: { data: FlowData }) {
           {!compact && <PageTitle text="Flow" compact={false} />}
           <View style={{ flexDirection: 'row', alignItems: 'center' }}>
             <Pressable onPress={() => go(-1)} disabled={idx <= 0} accessibilityRole="button" accessibilityLabel="Previous month" style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}><Txt v="section" c={idx <= 0 ? 'ink3' : 'ink'} maxFontSizeMultiplier={1.3}>‹</Txt></Pressable>
-            <Txt v="body" style={{ fontFamily: 'Manrope_700Bold', minWidth: 96, textAlign: 'center' }} maxFontSizeMultiplier={1.4}>{monthName(month, new Date(data.now))}</Txt>
+            {idx === months.length - 1 ? title : (
+              <Pressable onPress={() => setPicked(null)} accessibilityRole="button" accessibilityLabel={`${label}. Return to this month`}
+                style={{ minHeight: 44, alignItems: 'center', justifyContent: 'center' }}>
+                {title}
+                <Txt v="small" c="ink2" style={{ textDecorationLine: 'underline' }}>This month</Txt>
+              </Pressable>
+            )}
             <Pressable onPress={() => go(1)} disabled={idx >= data.months.length - 1} accessibilityRole="button" accessibilityLabel="Next month" style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}><Txt v="section" c={idx >= data.months.length - 1 ? 'ink3' : 'ink'} maxFontSizeMultiplier={1.3}>›</Txt></Pressable>
           </View>
         </View>
@@ -147,6 +157,7 @@ function Report({ data, month, ledger, lens, setLens }: MonthProps & { ledger: C
   const names = new Map(data.categories.map(x => [x.id, x.name]));
   const products = mrr(data.recurring);
   const empty = transactions.length === 0;
+  const current = sameMonth(month, monthOf(data.now));
   const unknown = flow.unconverted.length;
   const priced = transactions.length > unknown;
   const exact = (cents: number) => money(cents, { cents: cents % 100 !== 0 });
@@ -162,7 +173,7 @@ function Report({ data, month, ledger, lens, setLens }: MonthProps & { ledger: C
         {empty ? (
           <Txt v="section" c="ink2">Nothing logged in {flow.month}</Txt>
         ) : unknown ? (
-          <Txt v="title">Waiting for an exchange rate</Txt>
+          <Txt v="title" accessibilityRole="header">Waiting for an exchange rate</Txt>
         ) : sum.keptCents >= 0 ? (
           <Txt v="title" c="upInk">You kept {exact(sum.keptCents)}</Txt>
         ) : (
@@ -173,7 +184,7 @@ function Report({ data, month, ledger, lens, setLens }: MonthProps & { ledger: C
             {hidden ? 'Amounts hidden' : `${unknown ? 'So far, ' : ''}${incoming} in · ${outgoing} out${!unknown && sum.inCents > 0 && sum.keptCents >= 0 ? ` · ${rate}% kept` : ''}`}
           </Txt>
         )}
-        {unknown > 0 && <Txt v="small" c="warn" style={{ marginTop: 4 }}>{unknown} {unknown === 1 ? 'transaction is' : 'transactions are'} left out of totals until the rate loads.</Txt>}
+        {unknown > 0 && <Txt v="small" c="warn" accessibilityLiveRegion="polite" style={{ marginTop: 4 }}>{unknown} {unknown === 1 ? 'transaction is' : 'transactions are'} left out of totals until the rate loads.</Txt>}
         {ledger.length >= 2000 && <Txt v="small" c="warn" style={{ marginTop: 4 }}>Only the first 2,000 records are available. This month may be incomplete.</Txt>}
         {cashback && (
           <View style={{ marginTop: 12, padding: 12, borderRadius: 18, backgroundColor: c.upBg, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
@@ -188,7 +199,14 @@ function Report({ data, month, ledger, lens, setLens }: MonthProps & { ledger: C
 
       {empty ? (
         <View style={{ marginTop: 20, padding: 16, borderRadius: 18, backgroundColor: c.s1 }}>
-          <Txt v="body" c="ink2">Add income or spending to see how money moved this month.</Txt>
+          <Txt v="body" c="ink2">{current ? 'Add income or spending to see how money moved this month.' : 'Use the arrows to check another month.'}</Txt>
+          {current && data.canAdd && (
+            <Link href="/ask" asChild>
+              <Pressable accessibilityRole="link" style={{ alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center' }}>
+                <Txt v="cardTitle">Add a transaction ›</Txt>
+              </Pressable>
+            </Link>
+          )}
         </View>
       ) : (
         <View style={{ marginTop: 16 }}>
@@ -200,7 +218,7 @@ function Report({ data, month, ledger, lens, setLens }: MonthProps & { ledger: C
               </Pressable>
             ))}
           </View>
-          {cal ? <SpendCalendar cal={cal} selected={day} onSelect={setDay} />
+          {cal ? <SpendCalendar cal={cal} now={data.now} selected={day} onSelect={setDay} />
             : !priced ? null
             : spending ? <Spending partial={missing.expense > 0} lines={flow.outgoing} total={sum.outCents} focus={focused?.id ?? null} onFocus={setFocus} />
             : <Streams partial={unknown > 0} flow={flow} focus={focused?.id ?? null} onFocus={setFocus} />}
@@ -210,10 +228,10 @@ function Report({ data, month, ledger, lens, setLens }: MonthProps & { ledger: C
       {focused && (
         <View style={{ marginTop: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 12, borderRadius: 18, backgroundColor: c.s1 }}>
           <View style={{ flex: 1 }}>
-            <Txt v="small" c="ink2">FOLLOWING · {txs.length} {txs.length === 1 ? 'transaction' : 'transactions'}</Txt>
+            <Txt v="small" c="ink2" accessibilityLiveRegion="polite">FOLLOWING · {txs.length} {txs.length === 1 ? 'transaction' : 'transactions'}</Txt>
             <Txt v="cardTitle" accessibilityRole="header">{focused.label} · {exact(focused.cents)}</Txt>
           </View>
-          <Pressable onPress={() => setFocus(null)} accessibilityRole="button" style={{ minHeight: 44, paddingHorizontal: 12, justifyContent: 'center' }}><Txt v="cardTitle">Clear</Txt></Pressable>
+          <Pressable onPress={() => setFocus(null)} accessibilityRole="button" style={{ minHeight: 44, paddingHorizontal: 12, justifyContent: 'center' }}><Txt v="cardTitle">Clear filter</Txt></Pressable>
         </View>
       )}
 

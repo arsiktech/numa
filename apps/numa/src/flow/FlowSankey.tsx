@@ -3,6 +3,7 @@ import Animated, { FadeIn, useReducedMotion } from 'react-native-reanimated';
 import Svg, { Path, Rect } from 'react-native-svg';
 
 import { useTheme } from '@/theme/theme';
+import { toggleState } from '@/ui/keys';
 import { useMoney } from '@/ui/money';
 import { Txt } from '@/ui/Txt';
 import type { SankeyLayout, SankeyNode } from './sankey';
@@ -38,7 +39,7 @@ export function Sankey({ layout, focus, onFocus }: { layout: SankeyLayout; focus
     // Balancing lines have no transactions. Narrow labels must not steal taps from adjacent ribbons.
     if (!canFollow || n.h < 44) return <View key={n.id} style={style} pointerEvents="none">{text}</View>;
     return (
-      <Pressable key={n.id} onPress={() => toggle(n.id)} accessibilityRole="button" accessibilityState={{ selected: focus === n.id }}
+      <Pressable key={n.id} onPress={() => toggle(n.id)} accessibilityRole="button" {...toggleState(focus === n.id)}
         accessibilityLabel={`${n.label}, ${hidden ? 'amount hidden' : amount}. ${focus === n.id ? 'Following' : 'Follow this stream'}`} style={style}>
         {text}
       </Pressable>

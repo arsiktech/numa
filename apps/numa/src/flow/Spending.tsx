@@ -2,6 +2,7 @@ import { Pressable, View } from 'react-native';
 
 import type { FlowLine } from '@/domain/types';
 import { useTheme } from '@/theme/theme';
+import { toggleState } from '@/ui/keys';
 import { useMoney } from '@/ui/money';
 import { Txt } from '@/ui/Txt';
 
@@ -30,7 +31,7 @@ export function Spending({ lines, total, focus, onFocus, partial }: {
         const ink = selected ? c.bg : c.ink;
         return (
           <Pressable key={line.id} onPress={() => onFocus(selected ? null : line.id)}
-            accessibilityRole="button" accessibilityState={{ selected }}
+            accessibilityRole="button" {...toggleState(selected)}
             accessibilityLabel={`${line.label}, ${hidden ? 'amount hidden' : `${amount}, ${share} of ${partial ? 'known ' : ''}spending`}. ${selected ? 'Clear filter' : 'Show purchases'}`}
             style={({ pressed }) => ({
               minHeight: 56, padding: 12, marginHorizontal: -12, borderRadius: 14, gap: 8, justifyContent: 'center',

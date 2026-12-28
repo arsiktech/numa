@@ -1,12 +1,13 @@
 import { useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { Platform, Pressable, View } from 'react-native';
 import Animated, { FadeIn, useReducedMotion } from 'react-native-reanimated';
 
 import { useTheme } from '@/theme/theme';
 import { duration } from '@/theme/tokens';
+import { toggleState } from '@/ui/keys';
 import { useMoney } from '@/ui/money';
 import { Txt } from '@/ui/Txt';
-import { versusAverage, type CalendarDay, type MonthCalendar } from './calendar';
+import { calendarTarget, versusAverage, type CalendarDay, type MonthCalendar } from './calendar';
 
 const WEEK = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 const dayName = (at: number) => new Date(at).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short' });
@@ -34,10 +35,23 @@ function short(cents: number, money: (c: number) => string, room: number): strin
  * The month's spending as a calendar: each day shaded by how much went out, darkest for the biggest
  * days, a green dot where money came in. Tapping a day picks it; tapping it again lets go.
  */
-export function SpendCalendar({ cal, selected, onSelect }: { cal: MonthCalendar; selected: number | null; onSelect: (day: number | null) => void }) {
+export function SpendCalendar({ cal, now, selected, onSelect }: { cal: MonthCalendar; now: number; selected: number | null; onSelect: (day: number | null) => void }) {
   const { c } = useTheme();
   const { money, hidden } = useMoney();
   const reduce = useReducedMotion();
+  const [entry, setEntry] = useState(() => selected ?? cal.days.findLast(d => d.at <= now)?.day ?? 1);
+  const dayKeys = (day: number) => Platform.OS !== 'web' ? {} : {
+    tabIndex: day === entry ? 0 as const : -1 as const,
+    onFocus: () => setEntry(day),
+    onKeyDown(event: React.KeyboardEvent<HTMLElement>) {
+      if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return;
+      const next = calendarTarget(day, cal.days.length, event.key);
+      if (next === null) return;
+      event.preventDefault();
+      const grid = event.currentTarget.closest('[role="group"]');
+      grid?.querySelectorAll<HTMLElement>('[role="button"]')[next - 1]?.focus();
+    },
+  };
   const [gridWidth, setGridWidth] = useState(0);
   const room = gridWidth > 0 ? amountRoom(gridWidth) : 0;
   // Shades from the theme's own greys, so both themes read the same: none to most.
@@ -55,7 +69,7 @@ export function SpendCalendar({ cal, selected, onSelect }: { cal: MonthCalendar;
   };
 
   return (
-    <View style={{ gap: GAP }} onLayout={(e) => setGridWidth(e.nativeEvent.layout.width)}>
+    <View role={Platform.OS === 'web' ? 'group' : undefined} accessibilityLabel="Spending by day" style={{ gap: GAP }} onLayout={(e) => setGridWidth(e.nativeEvent.layout.width)}>
       <View style={{ flexDirection: 'row', gap: GAP }}>
         {WEEK.map((w, i) => <Txt key={i} v="label" c="ink3" style={{ flex: 1, textAlign: 'center' }}>{w}</Txt>)}
       </View>
@@ -63,7 +77,7 @@ export function SpendCalendar({ cal, selected, onSelect }: { cal: MonthCalendar;
         <View key={r} style={{ flexDirection: 'row', gap: GAP }}>
           {row.map((d, i) => d === null ? <View key={i} style={{ flex: 1 }} /> : (
             <Animated.View key={i} style={{ flex: 1 }} entering={reduce ? undefined : FadeIn.duration(duration.morph).delay(d.day * 14)}>
-              <Pressable onPress={() => onSelect(selected === d.day ? null : d.day)} accessibilityRole="button" aria-selected={selected === d.day}
+              <Pressable onPress={() => onSelect(selected === d.day ? null : d.day)} accessibilityRole="button" {...toggleState(selected === d.day)} {...dayKeys(d.day)}
                 accessibilityLabel={`${dayName(d.at)}: ${spendLabel(d)}${d.income ? ', money came in' : ''}`}
                 style={{ minHeight: 48, borderRadius: 10, paddingVertical: 4, paddingHorizontal: 2, justifyContent: 'space-between', backgroundColor: shades[d.level], borderWidth: 2, borderColor: selected === d.day ? c.ink : 'transparent' }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 2 }}>

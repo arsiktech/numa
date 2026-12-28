@@ -32,3 +32,8 @@ export function choiceKeys(active: boolean, activation: 'automatic' | 'explicit'
     },
   };
 }
+
+/** A filter is a toggle button on the web. Native readers announce the selected state. */
+export function toggleState(selected: boolean) {
+  return Platform.OS === 'web' ? { 'aria-pressed': selected } : { accessibilityState: { selected } };
+}
