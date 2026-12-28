@@ -5,6 +5,7 @@ import { Pressable, View } from 'react-native';
 import { cloud, type CloudCurrency, type CloudSpace } from '@/cloud/api';
 import { newMutationId, useCloudData } from '@/data/cloud';
 import { useTheme } from '@/theme/theme';
+import { choiceKeys } from '@/ui/keys';
 import { Field, Seg } from '@/ui/form';
 import { useToast } from '@/ui/Toast';
 import { Txt } from '@/ui/Txt';
@@ -60,7 +61,7 @@ export function SpaceSection() {
         {spaces.map((s) => {
           const on = s.id === space.id;
           return (
-            <Pressable key={s.id} onPress={() => { if (!on) { selectSpace(s.id); toast({ text: `Now showing ${s.name}` }); } }} accessibilityRole="radio" aria-checked={on} accessibilityLabel={`${s.name}, ${kindWord(s)}, ${s.defaultCurrency}`}
+            <Pressable key={s.id} onPress={() => { if (!on) { selectSpace(s.id); toast({ text: `Now showing ${s.name}` }); } }} {...choiceKeys(on, 'explicit')} accessibilityRole="radio" aria-checked={on} accessibilityLabel={`${s.name}, ${kindWord(s)}, ${s.defaultCurrency}`}
               style={{ minHeight: 56, paddingVertical: 10, flexDirection: 'row', alignItems: 'center', gap: 12, borderBottomWidth: 1, borderBottomColor: c.line }}>
               <View style={{ width: 20, height: 20, borderRadius: 10, borderWidth: 2, borderColor: on ? c.ink : c.line2, alignItems: 'center', justifyContent: 'center' }}>
                 {on ? <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: c.ink }} /> : null}
@@ -89,7 +90,7 @@ export function SpaceSection() {
         <Action label="New space" detail="Keep a company or a side project apart from your own money." onPress={() => setAdding(true)} />
       )}
       <Row title="Currency" detail={owner ? `Totals in ${space.name} are shown in this currency. Each record keeps its own.` : `Totals are in ${space.defaultCurrency}. Only the owner can change it.`}>
-        {owner ? <Seg label="Currency" options={[['EUR', 'EUR'], ['USD', 'USD']]} value={space.defaultCurrency} onChange={setSpaceCurrency} /> : null}
+        {owner ? <Seg label="Currency" options={[['EUR', 'EUR'], ['USD', 'USD']]} value={space.defaultCurrency} activation="explicit" onChange={setSpaceCurrency} /> : null}
       </Row>
     </>
   );

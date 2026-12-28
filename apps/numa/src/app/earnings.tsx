@@ -6,6 +6,7 @@ import type { Range, Strategy } from '@/data/earnings';
 import { dayText, EarningsChart } from '@/earnings/EarningsChart';
 import { useEarnings } from '@/earnings/useEarnings';
 import { useTheme } from '@/theme/theme';
+import { choiceKeys } from '@/ui/keys';
 import { CurrencyScope, useMoney } from '@/ui/money';
 import { Screen } from '@/ui/Screen';
 import { Txt } from '@/ui/Txt';
@@ -47,9 +48,9 @@ function Body({ state, range, setRange, picked, setPicked }: { state: Extract<Re
         <Txt v="body" c="ink2" style={{ marginTop: 16 }}>Earnings are in dollars, and there’s no exchange rate right now to show them in your currency. Try again in a moment.</Txt>
       ) : (
         <>
-          <View style={{ flexDirection: 'row', gap: 4, padding: 3, borderRadius: 999, backgroundColor: c.s1, alignSelf: 'flex-start', marginTop: 14 }} accessibilityRole="tablist">
+          <View style={{ flexDirection: 'row', gap: 4, padding: 3, borderRadius: 999, backgroundColor: c.s1, alignSelf: 'flex-start', marginTop: 14 }} accessibilityRole="tablist" accessibilityLabel="Earnings range">
             {RANGES.map(([k, label]) => (
-              <Pressable key={k} onPress={() => setRange(k)} accessibilityRole="tab" aria-selected={range === k} style={{ minHeight: 34, paddingHorizontal: 14, borderRadius: 999, justifyContent: 'center', backgroundColor: range === k ? c.s2 : 'transparent' }}>
+              <Pressable key={k} onPress={() => setRange(k)} {...choiceKeys(range === k)} accessibilityRole="tab" aria-selected={range === k} style={{ minHeight: 44, paddingHorizontal: 14, borderRadius: 999, justifyContent: 'center', backgroundColor: range === k ? c.s2 : 'transparent' }}>
                 <Txt v="small" style={{ fontFamily: 'Manrope_600SemiBold', color: range === k ? c.ink : c.ink2 }}>{label}</Txt>
               </Pressable>
             ))}

@@ -19,7 +19,7 @@ import { type as typeScale } from '@/theme/tokens';
 import { Wordmark } from '@/ui/Nav';
 import { Txt } from '@/ui/Txt';
 import { LegalLinks } from '@/ui/LegalLinks';
-import { arrowProps } from '@/ui/keys';
+import { choiceKeys } from '@/ui/keys';
 
 type Flow = 'signIn' | 'signUp';
 /** Where the screen is: the main form, an emailed sign-up code, or the two password-reset steps. */
@@ -249,7 +249,7 @@ export default function SignIn() {
   }
 
   const tab = (f: Flow, label: string) => (
-    <Pressable disabled={busy} onPress={() => { setFlow(f); setError(null); setPasswordAlert(null); }} {...arrowProps(['signIn', 'signUp'] as const, flow, (next) => { setFlow(next); setError(null); setPasswordAlert(null); })} accessibilityRole="tab" aria-selected={flow === f} accessibilityLabel={f === 'signIn' && lastSignIn === 'password' ? `${label}, last used` : label} style={({ pressed }) => ({ flex: 1, minHeight: 44, borderRadius: 999, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: flow === f ? c.s2 : 'transparent', opacity: pressed ? 0.72 : 1 })}>
+    <Pressable disabled={busy} onPress={() => { setFlow(f); setError(null); setPasswordAlert(null); }} {...(busy ? {} : choiceKeys(flow === f))} accessibilityRole="tab" aria-selected={flow === f} accessibilityLabel={f === 'signIn' && lastSignIn === 'password' ? `${label}, last used` : label} style={({ pressed }) => ({ flex: 1, minHeight: 44, borderRadius: 999, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: flow === f ? c.s2 : 'transparent', opacity: pressed ? 0.72 : 1 })}>
       <Txt v="body" c={flow === f ? 'ink' : 'ink3'} style={{ fontFamily: 'Manrope_700Bold', fontSize: 14 }}>{label}</Txt>
       {f === 'signIn' && lastSignIn === 'password' && <Txt v="label" c="ink3" style={{ fontSize: 10 }} maxFontSizeMultiplier={1.3}>· Last used</Txt>}
     </Pressable>
@@ -291,7 +291,7 @@ export default function SignIn() {
                     <Txt v="small" c="ink2" accessibilityLiveRegion="polite">{quickProvider === 'apple' ? (finishingApple ? 'Finishing Apple sign-in… Please wait.' : 'Finish signing in in the Apple window. If no window opens, use email instead.') : 'Opening Google sign-in…'}</Txt>
                     {quickProvider === 'apple' && Platform.OS === 'web' && !finishingApple && <Pressable onPress={useEmailInstead} accessibilityRole="button" style={{ minHeight: 44, justifyContent: 'center' }}><Txt v="body" style={{ fontFamily: 'Manrope_700Bold' }}>Use email instead</Txt></Pressable>}
                   </View>}
-                  <View style={{ flexDirection: 'row', gap: 4, padding: 4, borderRadius: 999, backgroundColor: c.s1 }} accessibilityRole="tablist">
+                  <View style={{ flexDirection: 'row', gap: 4, padding: 4, borderRadius: 999, backgroundColor: c.s1 }} accessibilityRole="tablist" accessibilityLabel="Account access">
                     {tab('signIn', 'Sign in')}
                     {tab('signUp', 'Create account')}
                   </View>

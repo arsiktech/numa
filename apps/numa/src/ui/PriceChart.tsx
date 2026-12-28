@@ -5,6 +5,7 @@ import { Pressable, View } from 'react-native';
 import { cloud } from '@/cloud/api';
 import { changeLabel, pointLabel, priceText, tickLabel, type Range } from '@/data/series';
 import { useTheme } from '@/theme/theme';
+import { choiceKeys } from '@/ui/keys';
 import { ScrubChart } from './ScrubChart';
 import { Txt } from './Txt';
 
@@ -60,9 +61,9 @@ export function PriceChart({ symbol, kind, now }: { symbol: string; kind: 'crypt
             onPreview={setPreview} onPin={(i) => { setPreview(null); setPinned(i >= values.length - 1 ? null : i); }} />
         )}
       </View>
-      <View style={{ flexDirection: 'row', gap: 4, marginTop: 6 }} accessibilityRole="tablist">
+      <View style={{ flexDirection: 'row', gap: 4, marginTop: 6 }} accessibilityRole="tablist" accessibilityLabel="Price range">
         {RANGES.map((r) => (
-          <Pressable key={r} onPress={() => pick(r)} accessibilityRole="tab" aria-selected={range === r} accessibilityLabel={`Price ${WORDS[r]}`}
+          <Pressable key={r} onPress={() => pick(r)} {...choiceKeys(range === r)} accessibilityRole="tab" aria-selected={range === r} accessibilityLabel={`Price ${WORDS[r]}`}
             style={{ minWidth: 48, minHeight: 44, paddingHorizontal: 10, borderRadius: 999, alignItems: 'center', justifyContent: 'center', backgroundColor: range === r ? c.s2 : 'transparent' }}>
             <Txt v="small" c={range === r ? 'ink' : 'ink3'} style={{ fontFamily: 'Manrope_700Bold' }} maxFontSizeMultiplier={1.4}>{r}</Txt>
           </Pressable>

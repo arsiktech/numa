@@ -22,7 +22,7 @@ import { Streams } from '@/flow/Streams';
 import { useTheme } from '@/theme/theme';
 import { CurrencyScope, useMoney } from '@/ui/money';
 import { BarButtons, PinnedScreen } from '@/ui/PinnedScreen';
-import { arrowProps } from '@/ui/keys';
+import { choiceKeys } from '@/ui/keys';
 import { SkeletonBlocks } from '@/ui/Skeleton';
 import { Txt } from '@/ui/Txt';
 
@@ -203,9 +203,9 @@ function Report({ data, month, ledger, lens, setLens }: MonthProps & { ledger: C
         </View>
       ) : (
         <View style={{ marginTop: 16 }}>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4, padding: 3, borderRadius: 999, backgroundColor: c.s1, alignSelf: 'flex-start', marginBottom: lens === 'Streams' ? 0 : 16 }} accessibilityRole="tablist">
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4, padding: 3, borderRadius: 999, backgroundColor: c.s1, alignSelf: 'flex-start', marginBottom: lens === 'Streams' ? 0 : 16 }} accessibilityRole="tablist" accessibilityLabel="Flow view">
             {lenses.map(label => (
-              <Pressable key={label} onPress={() => choose(label)} {...arrowProps(lenses, lens, choose)} accessibilityRole="tab" aria-selected={lens === label}
+              <Pressable key={label} onPress={() => choose(label)} {...choiceKeys(lens === label)} accessibilityRole="tab" aria-selected={lens === label}
                 style={({ pressed }) => ({ minHeight: 44, paddingHorizontal: width < 375 ? 6 : 14, borderRadius: 999, justifyContent: 'center', backgroundColor: lens === label ? c.s2 : 'transparent', opacity: pressed ? 0.72 : 1 })}>
                 <Txt v="small" style={{ fontFamily: 'Manrope_700Bold', color: lens === label ? c.ink : c.ink2 }}>{label}</Txt>
               </Pressable>

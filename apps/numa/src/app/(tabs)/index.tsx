@@ -28,7 +28,7 @@ import { BarButtons, PinnedScreen } from '@/ui/PinnedScreen';
 import { NeedsYou } from '@/ui/NeedsYou';
 import { Odometer } from '@/ui/Odometer';
 import { ScrubChart } from '@/ui/ScrubChart';
-import { arrowProps } from '@/ui/keys';
+import { choiceKeys } from '@/ui/keys';
 import { Txt } from '@/ui/Txt';
 
 const tabs: { lens: Lens; label: string }[] = [
@@ -91,9 +91,9 @@ function StartSpace({ create }: { create: (currency: CloudCurrency) => Promise<v
       body="Pick the currency Numa adds everything up in. You can hold money in both."
       action={
         <View style={{ gap: 4 }}>
-          <View style={{ flexDirection: 'row', gap: 4, padding: 4, borderRadius: 999, backgroundColor: c.s2, alignSelf: 'flex-start', marginTop: 6 }} accessibilityRole="radiogroup">
+          <View style={{ flexDirection: 'row', gap: 4, padding: 4, borderRadius: 999, backgroundColor: c.s2, alignSelf: 'flex-start', marginTop: 6 }} accessibilityRole="radiogroup" accessibilityLabel="Portfolio currency">
             {(['EUR', 'USD'] as const).map((cur) => (
-              <Pressable key={cur} onPress={() => setCurrency(cur)} accessibilityRole="radio" aria-checked={currency === cur} style={{ minWidth: 72, minHeight: 36, borderRadius: 999, alignItems: 'center', justifyContent: 'center', backgroundColor: currency === cur ? c.bg : 'transparent' }}>
+              <Pressable key={cur} onPress={() => setCurrency(cur)} {...choiceKeys(currency === cur)} accessibilityRole="radio" aria-checked={currency === cur} style={{ minWidth: 72, minHeight: 36, borderRadius: 999, alignItems: 'center', justifyContent: 'center', backgroundColor: currency === cur ? c.bg : 'transparent' }}>
                 <Txt v="body" c={currency === cur ? 'ink' : 'ink3'} style={{ fontFamily: 'Manrope_700Bold' }}>{cur === 'EUR' ? '€ Euro' : '$ Dollar'}</Txt>
               </Pressable>
             ))}
@@ -111,9 +111,9 @@ function StartSpace({ create }: { create: (currency: CloudCurrency) => Promise<v
 
 function LensTabs({ lens, setLens, wide, compact }: { lens: Lens; setLens: (l: Lens) => void; wide: boolean; compact?: boolean }) {
   return (
-    <View style={{ flexDirection: 'row', gap: wide ? 22 : compact ? 14 : 18 }} accessibilityRole="tablist">
+    <View style={{ flexDirection: 'row', gap: wide ? 22 : compact ? 14 : 18 }} accessibilityRole="tablist" accessibilityLabel="Balance view">
       {tabs.map((t) => (
-        <Pressable key={t.lens} onPress={() => setLens(t.lens)} {...arrowProps(tabs.map((item) => item.lens), lens, setLens)} accessibilityRole="tab" aria-selected={lens === t.lens} style={({ pressed }) => ({ minHeight: 44, justifyContent: 'center', opacity: pressed ? 0.72 : 1 })}>
+        <Pressable key={t.lens} onPress={() => setLens(t.lens)} {...choiceKeys(lens === t.lens)} accessibilityRole="tab" aria-selected={lens === t.lens} style={({ pressed }) => ({ minHeight: 44, justifyContent: 'center', opacity: pressed ? 0.72 : 1 })}>
           <Txt v="body" c={lens === t.lens ? 'ink' : 'ink3'} style={{ fontFamily: 'Manrope_600SemiBold' }} maxFontSizeMultiplier={compact ? 1.2 : 1.4} numberOfLines={1}>{t.label}</Txt>
         </Pressable>
       ))}
@@ -265,9 +265,9 @@ function Ready({ model, range, setRange, lens, shell, wide }: { model: Extract<H
   );
 
   const rangePills = (
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: wide ? 'flex-end' : 'space-between', gap: 4 }} accessibilityRole="tablist">
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: wide ? 'flex-end' : 'space-between', gap: 4 }} accessibilityRole="tablist" accessibilityLabel="History range">
       {ranges.map((r) => (
-        <Pressable key={r} onPress={() => { setRange(r); unpin(); }} {...arrowProps(ranges, range, (next) => { setRange(next); unpin(); })} accessibilityRole="tab" aria-selected={range === r} style={({ pressed }) => ({ minWidth: 44, minHeight: 44, paddingHorizontal: 8, borderRadius: 999, alignItems: 'center', justifyContent: 'center', backgroundColor: range === r ? c.s2 : 'transparent', opacity: pressed ? 0.72 : 1 })}>
+        <Pressable key={r} onPress={() => { setRange(r); unpin(); }} {...choiceKeys(range === r)} accessibilityRole="tab" aria-selected={range === r} style={({ pressed }) => ({ minWidth: 44, minHeight: 44, paddingHorizontal: 8, borderRadius: 999, alignItems: 'center', justifyContent: 'center', backgroundColor: range === r ? c.s2 : 'transparent', opacity: pressed ? 0.72 : 1 })}>
           <Txt v="small" c={range === r ? 'ink' : 'ink3'} style={{ fontFamily: 'Manrope_700Bold' }} maxFontSizeMultiplier={1.4}>{r}</Txt>
         </Pressable>
       ))}

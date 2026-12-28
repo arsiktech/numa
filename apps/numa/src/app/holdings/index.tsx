@@ -9,6 +9,7 @@ import { useCloudItems, useDemoItems, type ItemsSource } from '@/data/useItems';
 import { CATEGORY_ORDER } from '@/domain/summary';
 import type { CategoryId } from '@/domain/types';
 import { useTheme } from '@/theme/theme';
+import { choiceKeys } from '@/ui/keys';
 import type { CategoryColor } from '@/theme/tokens';
 import { categoryColor } from '@/ui/CompositionBar';
 import { EarningsTeaser } from '@/earnings/EarningsTeaser';
@@ -43,9 +44,9 @@ export function Holdings({ source, only }: { source: ItemsSource; only?: GroupId
 function Toggle<T extends string>({ value, options, onChange }: { value: T; options: [T, string][]; onChange: (v: T) => void }) {
   const { c } = useTheme();
   return (
-    <View style={{ flexDirection: 'row', gap: 4, padding: 3, borderRadius: 999, backgroundColor: c.s1, alignSelf: 'flex-start' }} accessibilityRole="tablist">
+    <View style={{ flexDirection: 'row', gap: 4, padding: 3, borderRadius: 999, backgroundColor: c.s1, alignSelf: 'flex-start' }} accessibilityRole="tablist" accessibilityLabel="Group holdings">
       {options.map(([k, label]) => (
-        <Pressable key={k} onPress={() => onChange(k)} accessibilityRole="tab" aria-selected={value === k} style={{ minHeight: 34, paddingHorizontal: 14, borderRadius: 999, justifyContent: 'center', backgroundColor: value === k ? c.s2 : 'transparent' }}>
+        <Pressable key={k} onPress={() => onChange(k)} {...choiceKeys(value === k)} accessibilityRole="tab" aria-selected={value === k} style={{ minHeight: 44, paddingHorizontal: 14, borderRadius: 999, justifyContent: 'center', backgroundColor: value === k ? c.s2 : 'transparent' }}>
           <Txt v="small" style={{ fontFamily: 'Manrope_600SemiBold', color: value === k ? c.ink : c.ink2 }}>{label}</Txt>
         </Pressable>
       ))}

@@ -15,6 +15,7 @@ import { dayKeyOf, isWealthLog, linesOf, readWealthLog, todayFromLatest, type Lo
 import type { CloudWealthSnapshot } from '@/cloud/api';
 import { shortDay } from '@/domain/freshness';
 import { useTheme } from '@/theme/theme';
+import { choiceKeys } from '@/ui/keys';
 import { Screen } from '@/ui/Screen';
 import { useToast } from '@/ui/Toast';
 import { Txt } from '@/ui/Txt';
@@ -197,10 +198,10 @@ function Importer() {
             </Pressable>
           </View>
           {loaded.tabs.length > 1 && (
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }} accessibilityRole="tablist">
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }} accessibilityRole="tablist" accessibilityLabel="Worksheet">
               {loaded.tabs.map((t, i) => (
-                <Pressable key={`${t.name}-${i}`} onPress={() => showTab(i)} accessibilityRole="tab" aria-selected={i === loaded.tab}
-                  style={{ minHeight: 36, paddingHorizontal: 14, borderRadius: 999, justifyContent: 'center', backgroundColor: i === loaded.tab ? c.ink : c.s2 }}>
+                <Pressable key={`${t.name}-${i}`} onPress={() => showTab(i)} {...choiceKeys(i === loaded.tab, 'explicit')} accessibilityRole="tab" aria-selected={i === loaded.tab}
+                  style={{ minHeight: 44, paddingHorizontal: 14, borderRadius: 999, justifyContent: 'center', backgroundColor: i === loaded.tab ? c.ink : c.s2 }}>
                   <Txt v="small" c={i === loaded.tab ? 'bg' : 'ink2'} style={{ fontFamily: 'Manrope_700Bold' }}>{t.name}</Txt>
                 </Pressable>
               ))}

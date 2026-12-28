@@ -1,6 +1,6 @@
 import { useAction } from 'convex/react';
 import { useState } from 'react';
-import { ActivityIndicator, Platform, Pressable, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, TextInput, View } from 'react-native';
 
 import { cloud } from '@/cloud/api';
 import { useTheme } from '@/theme/theme';
@@ -95,7 +95,7 @@ export function ImportSources({ onLoaded, pasteText, onPaste }: { onLoaded: (loa
     );
   };
 
-  const field = { borderRadius: 14, padding: 14, backgroundColor: c.s1, color: c.ink, ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as object) : {}) };
+  const field = { borderRadius: 14, padding: 14, backgroundColor: c.s1, color: c.ink };
 
   return (
     <View style={{ marginTop: 18, gap: 10 }}>
