@@ -168,7 +168,7 @@ function HomeView({ model, range, setRange, canSignIn }: { model: HomeModel; ran
 function Ready({ model, range, setRange, lens, shell, wide }: { model: Extract<HomeModel, { status: 'ready' }>; range: Range; setRange: (r: Range) => void; lens: Lens; shell: (children: React.ReactNode) => React.ReactNode; wide: boolean }) {
   const { c } = useTheme();
   const { width } = useWindowDimensions();
-  const { mask, money } = useMoney();
+  const { mask, money, hidden } = useMoney();
   const movers = useMovers();
   const { seenTips, seeTip } = usePrefs();
   // A drag previews a date; letting go (or a tap) keeps it, by time, until "Back to today".
@@ -217,11 +217,13 @@ function Ready({ model, range, setRange, lens, shell, wide }: { model: Extract<H
   const whole = (shown < 0 ? '−' : '') + formatMoney(abs - (abs % 100), currency);
   const cents = '.' + (abs % 100).toString().padStart(2, '0');
 
+  const chartName = chartFollowsLens && lens === 'cash' ? 'Cash' : 'Net worth';
+  const displayName = scrub !== null ? chartName : tabs.find(t => t.lens === lens)!.label;
   const heroBlock = (
     <View>
       {model.source === 'demo' && <Txt v="body" c="ink2" style={{ marginBottom: 8 }} maxFontSizeMultiplier={1.4}>Net worth, cash flow and what needs you, on every device.</Txt>}
       {model.available ? (
-        <FitLine>
+        <FitLine heading={`${displayName}, ${hidden ? 'amount hidden' : whole + cents}`}>
           {(k) => (
             <>
               <Odometer text={mask(whole)} style={{ ...scaleType(hero, k), color: c.ink, fontVariant: ['tabular-nums'] }} fast={scrub !== null} />
@@ -279,6 +281,7 @@ function Ready({ model, range, setRange, lens, shell, wide }: { model: Extract<H
   const chart = showChart ? (
     <View style={{ marginHorizontal: wide ? 0 : -20 }}>
       <ScrubChart values={values} times={model.source === 'cloud' ? points.map((p) => p.t) : undefined} height={chartHeight} up={up} drawKey={range + (chartFollowsLens ? lens : 'net')} pinned={pinned}
+        label={`${chartName} over time`} valueLabel={value => hidden ? 'amount hidden' : money(value, { cents: true })}
         labels={{ times: points.map((p) => p.t), at: (i) => pointLabel(points[i].t, range, model.now), tick: (t) => tickLabel(t, range) }}
         onPreview={(i) => { setPreview(i); if (i !== null && coach) seeTip(COACH); }}
         onPin={(i) => { setPreview(null); setPinnedAt(i >= points.length - 1 ? null : points[i].t); if (coach) seeTip(COACH); }} />

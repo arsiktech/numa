@@ -20,7 +20,7 @@ const WORDS: Record<PriceRange, string> = { '1D': 'today', '1W': 'this week', '1
  */
 export function PriceChart({ symbol, kind, now }: { symbol: string; kind: 'crypto' | 'stock'; now: number }) {
   const { c } = useTheme();
-  const { mask } = useMoney();
+  const { mask, hidden } = useMoney();
   const fetchSeries = useAction(cloud.priceSeries);
   const [range, setRange] = useState<PriceRange>('1M');
   const [store, setStore] = useState<Record<string, { t: number[]; p: number[] } | 'none'>>({});
@@ -58,7 +58,7 @@ export function PriceChart({ symbol, kind, now }: { symbol: string; kind: 'crypt
       </View>
       <View style={{ marginHorizontal: -20, marginTop: 4, minHeight: 150 }}>
         {rangeAvailable && (
-          <ScrubChart values={values} times={s.t} height={150} up={up} drawKey={key} pinned={pinned} label="Price over time"
+          <ScrubChart values={values} times={s.t} height={150} up={up} drawKey={key} pinned={pinned} label="Price over time" valueLabel={value => hidden ? 'amount hidden' : priceText(value)}
             labels={{ times: s.t, at: (i) => pointLabel(s.t[i], range, now), tick: (t) => tickLabel(t, range) }}
             onPreview={setPreview} onPin={(i) => { setPreview(null); setPinned(i >= values.length - 1 ? null : i); }} />
         )}

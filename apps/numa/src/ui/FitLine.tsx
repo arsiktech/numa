@@ -17,15 +17,16 @@ export const scaleType = <T extends Sized>(t: T, scale: number): T => ({
  * applies it to its own font sizes with `scaleType`. The line is measured at its natural width: the
  * inner row never shrinks, and the outer row reports the room there is.
  */
-export function FitLine({ children, min = 0.5, style }: { children: (scale: number) => ReactNode; min?: number; style?: ViewStyle }) {
+export function FitLine({ children, min = 0.5, style, heading }: { heading?: string; children: (scale: number) => ReactNode; min?: number; style?: ViewStyle }) {
   const [room, setRoom] = useState(0);
   const [natural, setNatural] = useState(0);
   const scale = room > 0 && natural > room ? Math.max(min, room / natural) : 1;
   const settle = (set: typeof setRoom, next: number) => set((was) => (Math.abs(was - next) < 1 ? was : next));
   return (
     // The content is measured at the scale this render drew it with; dividing gives its full-size width.
-    <View style={[{ flexDirection: 'row' }, style]} onLayout={(e: LayoutChangeEvent) => settle(setRoom, e.nativeEvent.layout.width)}>
-      <View style={{ flexDirection: 'row', alignItems: 'flex-end', flexShrink: 0 }} onLayout={(e: LayoutChangeEvent) => settle(setNatural, e.nativeEvent.layout.width / scale)}>
+    <View accessible={heading ? true : undefined} accessibilityRole={heading ? 'header' : undefined} accessibilityLabel={heading}
+      style={[{ flexDirection: 'row' }, style]} onLayout={(e: LayoutChangeEvent) => settle(setRoom, e.nativeEvent.layout.width)}>
+      <View aria-hidden={heading ? true : undefined} style={{ flexDirection: 'row', alignItems: 'flex-end', flexShrink: 0 }} onLayout={(e: LayoutChangeEvent) => settle(setNatural, e.nativeEvent.layout.width / scale)}>
         {children(scale)}
       </View>
     </View>

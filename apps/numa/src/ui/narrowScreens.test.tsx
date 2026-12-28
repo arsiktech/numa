@@ -64,6 +64,13 @@ describe('block labels', () => {
 });
 
 describe('FitLine', () => {
+  it('exposes a single masked heading and hides the decorative digit wheels', async () => {
+    await act(async () => { tree = create(<FitLine heading="Cash, amount hidden">{() => <View testID="digits" />}</FitLine>); });
+    const heading = tree.root.findByProps({ accessibilityRole: 'header' });
+    expect(heading.props.accessibilityLabel).toBe('Cash, amount hidden');
+    expect(heading.findByProps({ 'aria-hidden': true }).findByProps({ testID: 'digits' })).toBeDefined();
+  });
+
   it('shrinks a line that is wider than its room, and holds that size once it fits', async () => {
     const seen: number[] = [];
     await act(async () => { tree = create(<FitLine>{(k) => { seen.push(k); return <View testID="figure" />; }}</FitLine>); });
