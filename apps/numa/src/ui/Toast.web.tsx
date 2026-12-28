@@ -13,14 +13,15 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const { c } = useTheme();
   const insets = useSafeAreaInsets();
   const [toast, setToast] = useState<Toast | null>(null);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [focused, setFocused] = useState<number | null>(null);
+  const [hovered, setHovered] = useState<number | null>(null);
   const next = useRef(1);
   const show = useCallback((t: Omit<Toast, 'id'>) => setToast({ ...t, id: next.current++ }), []);
   useEffect(() => {
-    if (!toast) return;
-    timer.current = setTimeout(() => setToast(null), 6000);
-    return () => { if (timer.current) clearTimeout(timer.current); };
-  }, [toast]);
+    if (!toast || focused === toast.id || hovered === toast.id) return;
+    const timer = setTimeout(() => setToast(null), 6000);
+    return () => clearTimeout(timer);
+  }, [toast, focused, hovered]);
   const value = useMemo(() => show, [show]);
   const reduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
   return (
@@ -31,7 +32,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           <View accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ maxWidth: 480, width: '100%', minHeight: 48, borderRadius: 18, paddingLeft: 16, paddingRight: 8, flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: c.ink }}>
             <Txt v="body" c="bg" style={{ flex: 1 }}>{toast.text}</Txt>
             {toast.action && (
-              <Pressable onPress={async () => { const a = toast.action!; setToast(null); try { await a.onPress(); } catch { /* handled by action */ } }} accessibilityRole="button" style={({ pressed }) => ({ minHeight: 44, paddingHorizontal: 12, justifyContent: 'center', opacity: pressed ? 0.72 : 1 })}>
+              <Pressable onFocus={() => setFocused(toast.id)} onBlur={() => setFocused(null)}
+                onHoverIn={() => setHovered(toast.id)} onHoverOut={() => setHovered(null)}
+                onPress={async () => { const a = toast.action!; setToast(null); try { await a.onPress(); } catch { /* handled by action */ } }} accessibilityRole="button" style={({ pressed }) => ({ minHeight: 44, paddingHorizontal: 12, justifyContent: 'center', opacity: pressed ? 0.72 : 1 })}>
                 <Txt v="body" c="bg" style={{ fontFamily: 'Manrope_800ExtraBold' }}>{toast.action.label}</Txt>
               </Pressable>
             )}

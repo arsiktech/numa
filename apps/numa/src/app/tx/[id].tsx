@@ -1,6 +1,6 @@
 import { useConvex } from 'convex/react';
 import { router, useLocalSearchParams, useNavigation } from 'expo-router';
-import { useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, View } from 'react-native';
 
 import { cloud as api, type CloudCategory, type CloudTransaction } from '@/cloud/api';
@@ -57,6 +57,7 @@ function Detail({ tx, now, portfolioId, categories, canEdit }: Props) {
   const [intent, setIntent] = useState<Intent | null>(null);
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
+  const warningId = useId();
   const [error, setError] = useState<string | null>(null);
   const income = tx.kind === 'income';
   const category = categories.find(x => x.id === tx.categoryId && x.kind === tx.kind)?.name ?? null;
@@ -122,10 +123,10 @@ function Detail({ tx, now, portfolioId, categories, canEdit }: Props) {
         <TransactionEditor original={intent.original} now={now} categories={categories} busy={busy} onSave={submit} onCancel={cancel} />
       ) : intent?.kind === 'delete' ? (
         <View style={{ marginTop: 24, padding: 16, borderRadius: 18, backgroundColor: c.s1, gap: 12 }}>
-          <Txt v="cardTitle">Delete this transaction?</Txt>
-          <Txt c="ink2">It will leave this month’s flow. Undo is available for a few seconds.</Txt>
+          <Txt v="cardTitle" accessibilityRole="alert">Delete this transaction?</Txt>
+          <Txt nativeID={warningId} c="ink2">It will leave this month’s flow. Undo is available for a few seconds.</Txt>
           <View style={{ flexDirection: 'row', gap: 8 }}>
-            <Pressable onPress={() => submit()} disabled={busy} accessibilityLabel="Delete" accessibilityRole="button"
+            <Pressable onPress={() => submit()} disabled={busy} accessibilityLabel="Delete" accessibilityRole="button" aria-describedby={warningId}
               style={{ minHeight: 48, paddingHorizontal: 20, borderRadius: 999, backgroundColor: c.down, justifyContent: 'center' }}>
               {busy ? <ActivityIndicator color={c.onDown} /> : <Txt v="cardTitle" c="onDown">Delete</Txt>}
             </Pressable>
