@@ -91,8 +91,8 @@ const { check, finish } = checker();
   await w.getByRole('button', { name: 'Import from a sheet or CSV' }).click();
   await w.getByRole('button', { name: /Paste cells/ }).click();
   await w.getByLabel('Pasted table').fill('Name\tValue\nSavings\t3000');
-  await wait(300);
-  check('Settings opens Import on wide screens', (await w.locator('body').innerText()).includes('1 accounts and debts ready'));
+  await w.getByText('1 account ready', { exact: true }).waitFor();
+  check('Settings opens Import and identifies a single account on wide screens', (await w.locator('body').innerText()).includes('Savings') && await w.getByRole('button', { name: 'Import 1', exact: true }).isEnabled());
   await w.screenshot({ path: OUT + '/02-import-light-1440.png' });
 
   const filtered = errors.filter((e) => !/favicon|Download the React DevTools/i.test(e));

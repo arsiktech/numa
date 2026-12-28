@@ -103,6 +103,8 @@ function Importer() {
   function startOver() { setLoaded(null); setText(''); fresh(); }
 
   const ready = preview?.rows.filter((r) => r.draft && !r.problem && !r.duplicate) ?? [];
+  const single = ready.length === 1 ? ready[0].draft : null;
+  const singleKind = single?.type === 'asset' && single.assetKind === 'cash' ? 'account' : single?.type;
   const dupes = preview?.rows.filter((r) => r.duplicate).length ?? 0;
   const bad = preview?.rows.filter((r) => !r.draft || r.problem) ?? [];
 
@@ -223,7 +225,7 @@ function Importer() {
 
       {preview?.kind && (
         <View style={{ marginTop: 18 }}>
-          <Txt v="section">{ready.length} {KIND_WORDS[preview.kind]} ready</Txt>
+          <Txt v="section" accessibilityLiveRegion="polite">{ready.length} {singleKind ?? KIND_WORDS[preview.kind]} ready</Txt>
           <Txt v="body" c="ink2" style={{ marginTop: 2 }}>
             {[dupes ? `${dupes} already in Numa, skipped` : '', bad.length ? `${bad.length} can’t be read` : ''].filter(Boolean).join(' · ') || 'Everything reads cleanly.'}
           </Txt>
