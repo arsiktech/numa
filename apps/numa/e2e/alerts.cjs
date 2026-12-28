@@ -41,15 +41,17 @@ const { check, finish } = checker();
   check('a dismissed item comes back when it changes', true);
 
   await page.getByRole('tab', { name: 'Flow' }).click();
-  await page.getByText('Tap a stream, or its chip').waitFor({ timeout: 10000 });
+  const flowTip = page.getByRole('alert').filter({ hasText: 'Tap a stream to see its transactions.' });
+  await flowTip.waitFor({ timeout: 10000 });
   check('Flow shows its first-visit tip', true);
   await page.screenshot({ path: OUT + '/02-flow-tip-dark-390.png' });
-  await page.getByRole('button', { name: 'Got it' }).first().click();
-  await wait(400);
+  await flowTip.getByRole('button', { name: 'Got it', exact: true }).click();
+  await flowTip.waitFor({ state: 'hidden', timeout: 10000 });
   await page.reload();
   await page.getByText('You kept').or(page.getByText('more out than in')).first().waitFor({ timeout: 20000 });
+  await page.getByRole('tab', { name: 'Streams', exact: true, selected: true }).waitFor({ timeout: 10000 });
   await wait(800);
-  check('the tip is remembered once dismissed', !(await page.locator('body').innerText()).includes('Tap a stream, or its chip'));
+  check('the tip is remembered once dismissed', (await flowTip.count()) === 0);
 
   // PRO badge: the film turns, unless reduced motion is on.
   const angle = async (pg) => pg.evaluate(() => {

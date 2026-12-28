@@ -22,12 +22,14 @@ export function layoutSankey(incoming: FlowLine[], outgoing: FlowLine[], width: 
   const empty: SankeyLayout = { width, height, total: 0, left: [], right: [], center: { x: width / 2 - BAR / 2, y: 0, h: 0 }, ribbons: [] };
   if (total <= 0) return empty;
 
+  // Reserve at least half the chart for money, even with hundreds of small purchases.
+  gap = Math.min(gap, height / (2 * Math.max(left.length, right.length)));
   const usable = Math.max(1, height - gap * (Math.max(left.length, right.length) - 1));
   const scale = usable / total;
   const stack = (nodes: Omit<SankeyNode, 'y' | 'h'>[]) => {
     const used = nodes.reduce((s, n) => s + n.cents * scale, 0) + gap * (nodes.length - 1);
     let y = (height - used) / 2;
-    return nodes.map((n) => { const h = Math.max(1, n.cents * scale); const node = { ...n, y, h }; y += h + gap; return node; });
+    return nodes.map((n) => { const h = n.cents * scale; const node = { ...n, y, h }; y += h + gap; return node; });
   };
   const L = stack(left), R = stack(right);
   const centerH = total * scale;
