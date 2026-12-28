@@ -13,8 +13,20 @@ import { Txt } from './Txt';
 
 const AnimatedPath = Animated.createAnimatedComponent(Path);
 
+export type ChartSeries = {
+  id: string;
+  label: string;
+  values: number[];
+  color: string;
+  /** Balance series share the primary Y scale; flow series use a secondary scale when combined with balance series. */
+  scaleGroup?: 'balance' | 'flow';
+  dashed?: boolean;
+};
+
 type Props = {
   values: number[];
+  /** Optional multi-line trajectory series; when provided and non-empty, renders all active series over the shared time axis. */
+  series?: ChartSeries[];
   /** Optional timestamps, so uneven saved points sit at their real dates. */
   times?: number[];
   height: number;
@@ -64,50 +76,136 @@ const keyboardFocus = (target: unknown) => {
   try { return el?.matches ? el.matches(':focus-visible') : true; } catch { return true; }
 };
 
+type BuiltLine = {
+  id: string;
+  color: string;
+  dashed: boolean;
+  d: string;
+  length: number;
+  pts: readonly (readonly [number, number])[];
+  baseY: number;
+  min: number;
+  max: number;
+  startVal: number;
+  yOf: (v: number) => number;
+};
+
 /**
- * A single line of value over time. Drag (or hover on web) to read earlier values; the hero figure
- * follows. Letting go, or tapping the line, keeps that date so the blocks below can be opened for it.
- * While a point is picked the line after it fades, the date floats above it, and the axes appear:
- * change from the start on the right, time along the bottom. At rest the line stands alone.
+ * Interactive single-line or multi-line trajectory chart. Drag (or hover on web) to read earlier
+ * days; tapping keeps that date so the details below stay pinned to it.
  */
-export function ScrubChart({ values, times, height, up, drawKey, pinned, onPreview, onPin, labels, label = 'Net worth over time' }: Props) {
+export function ScrubChart({
+  values,
+  series,
+  times,
+  height,
+  up,
+  drawKey,
+  pinned,
+  onPreview,
+  onPin,
+  labels,
+  label = 'Net Worth trajectory over time',
+}: Props) {
   const clipId = useId().replace(/[^a-zA-Z0-9]/g, '');
   const { c } = useTheme();
   const reduce = useReducedMotion();
   const [width, setWidth] = useState(0);
   const [preview, setPreview] = useState<number | null>(null);
   const [focused, setFocused] = useState(false);
-  const scrub = preview ?? (pinned !== null && pinned < values.length ? pinned : null);
-  const n = values.length;
-  const color = up ? c.up : c.down;
+
+  const activeSeries = useMemo<ChartSeries[]>(() => {
+    if (series && series.length > 0) return series;
+    return [{ id: 'primary', label, values, color: up ? c.up : c.down, scaleGroup: 'balance' }];
+  }, [series, label, values, up, c.up, c.down]);
+
+  const n = activeSeries[0]?.values.length ?? 0;
+  const scrub = preview ?? (pinned !== null && pinned < n ? pinned : null);
+  const multi = activeSeries.length > 1;
 
   const geo = useMemo(() => {
     if (!width || n < 2) return null;
-    const min = Math.min(...values), max = Math.max(...values);
-    const t0 = times?.[0] ?? 0, span = times ? times[n - 1] - t0 : 0;
-    const frac = (i: number) => (times && span > 0 ? (times[i] - t0) / span : i / (n - 1));
+    const t0 = times?.[0] ?? 0;
+    const span = times && times.length === n ? times[n - 1] - t0 : 0;
+    const frac = (i: number) => (times && times.length === n && span > 0 ? (times[i] - t0) / span : i / (n - 1));
     const x = (i: number) => frac(i) * (width - PAD);
-    // A flat line sits in the middle rather than on the floor.
-    const y = (v: number) => TOP + (max > min ? 1 - (v - min) / (max - min) : 0.5) * (height - TOP - BOTTOM);
-    let length = 0;
-    const pts = values.map((v, i) => [x(i), y(v)] as const);
-    for (let i = 1; i < n; i++) length += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
-    const d = pts.map(([px, py], i) => (i ? 'L' : 'M') + px.toFixed(1) + ' ' + py.toFixed(1)).join(' ');
-    return { x, y, d, length, baseY: y(values[0]), frac, min, max };
-  }, [values, times, width, height, n]);
+
+    const hasBalance = activeSeries.some((s) => (s.scaleGroup ?? 'balance') === 'balance');
+    const hasFlow = activeSeries.some((s) => s.scaleGroup === 'flow');
+    const dualScale = hasBalance && hasFlow;
+
+    const boundsOf = (list: ChartSeries[], floorZero: boolean) => {
+      let min = Infinity;
+      let max = -Infinity;
+      for (const s of list) {
+        for (const v of s.values) {
+          if (v < min) min = v;
+          if (v > max) max = v;
+        }
+      }
+      if (floorZero) min = Math.min(0, min);
+      if (!Number.isFinite(min) || !Number.isFinite(max)) return { min: 0, max: 1 };
+      if (multi && !floorZero && max > min) {
+        const pad = (max - min) * 0.06;
+        return { min: min - pad, max: max + pad };
+      }
+      return { min, max };
+    };
+
+    const balanceBounds = boundsOf(
+      dualScale ? activeSeries.filter((s) => (s.scaleGroup ?? 'balance') === 'balance') : activeSeries,
+      false,
+    );
+    const flowBounds = dualScale
+      ? boundsOf(activeSeries.filter((s) => s.scaleGroup === 'flow'), true)
+      : balanceBounds;
+
+    const plotH = Math.max(1, height - TOP - BOTTOM);
+    const makeY = (min: number, max: number, topPad: number, spanH: number) => (v: number) =>
+      topPad + (max > min ? 1 - (v - min) / (max - min) : 0.5) * spanH;
+
+    const lines: BuiltLine[] = activeSeries.map((s) => {
+      const isSecondaryFlow = dualScale && s.scaleGroup === 'flow';
+      const bounds = isSecondaryFlow ? flowBounds : balanceBounds;
+      const yOf = isSecondaryFlow
+        ? makeY(bounds.min, bounds.max, TOP + plotH * 0.24, plotH * 0.76)
+        : makeY(bounds.min, bounds.max, TOP, plotH);
+      const pts = s.values.map((v, i) => [x(i), yOf(v)] as const);
+      let length = 0;
+      for (let i = 1; i < pts.length; i++) {
+        length += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+      }
+      const d = pts.map(([px, py], i) => (i ? 'L' : 'M') + px.toFixed(1) + ' ' + py.toFixed(1)).join(' ');
+      return {
+        id: s.id,
+        color: s.color,
+        dashed: Boolean(s.dashed ?? isSecondaryFlow),
+        d,
+        length,
+        pts,
+        baseY: yOf(s.values[0]),
+        min: bounds.min,
+        max: bounds.max,
+        startVal: s.values[0],
+        yOf,
+      };
+    });
+
+    return { x, frac, lines, primary: lines[0] };
+  }, [activeSeries, multi, times, width, height, n]);
 
   const progress = useSharedValue(reduce ? 1 : 0);
   useEffect(() => {
-    if (reduce) { progress.value = 1; return; }
+    if (reduce || multi) { progress.value = 1; return; }
     progress.value = 0;
     progress.value = withTiming(1, { duration: duration.draw, easing: Easing.bezier(...curves.draw) });
-  }, [drawKey, reduce, progress]);
-  const len = geo?.length ?? 1;
+  }, [drawKey, reduce, multi, progress]);
+  const len = geo?.primary?.length ?? 1;
   const animatedProps = useAnimatedProps(() => ({ strokeDashoffset: (1 - progress.value) * len }));
 
   const indexAt = (px: number) => {
     const f = Math.max(0, Math.min(1, px / Math.max(1, width - PAD)));
-    if (!geo || !times) return Math.round(f * (n - 1));
+    if (!geo || !times || times.length !== n) return Math.round(f * (n - 1));
     let best = 0;
     for (let i = 1; i < n; i++) if (Math.abs(geo.frac(i) - f) < Math.abs(geo.frac(best) - f)) best = i;
     return best;
@@ -126,42 +224,128 @@ export function ScrubChart({ values, times, height, up, drawKey, pinned, onPrevi
 
   const step = (by: number) => { if (n < 2) return; keep(Math.max(0, Math.min(n - 1, (scrub ?? n - 1) + by))); };
   const sx = geo && scrub !== null ? geo.x(scrub) : 0;
-  // Value axis: the top, the start and the bottom of the line, as change from the start.
-  const valueTicks = geo && scrub !== null
-    ? [geo.max, values[0], geo.min]
-        .map((v) => ({ y: geo.y(v), text: changeLabel(v, values[0]) }))
+
+  // Value axis ticks for single-line scrub (multi-line displays exact per-series figures in the readout strip).
+  const valueTicks = geo && scrub !== null && !multi
+    ? [geo.primary.max, geo.primary.startVal, geo.primary.min]
+        .map((v) => ({ y: geo.primary.yOf(v), text: changeLabel(v, geo.primary.startVal) }))
         .filter((t, i, all) => t.text !== null && all.findIndex((o) => Math.abs(o.y - t.y) < 16) === i)
     : [];
-  const timeTicks = geo && scrub !== null && labels ? [0.1, 0.3, 0.5, 0.7, 0.9].map((f) => {
-    const i = indexAt(f * (width - PAD));
-    return { x: f * (width - PAD), text: labels.tick(labels.times[i] ?? labels.times[0]) };
-  }).filter((t, i, all) => all.findIndex((o) => o.text === t.text) === i) : [];
+  const timeTicks = geo && labels && (scrub !== null || multi)
+    ? [0.08, 0.3, 0.5, 0.72, 0.92].map((f) => {
+        const i = indexAt(f * (width - PAD));
+        return { x: f * (width - PAD), text: labels.tick(labels.times[i] ?? labels.times[0]) };
+      }).filter((t, i, all) => all.findIndex((o) => o.text === t.text) === i)
+    : [];
 
   return (
     <GestureDetector gesture={gesture}>
-      <View testID="scrub-chart" style={{ height, borderRadius: 10, ...(focused ? { borderWidth: 2, borderColor: c.ink } : {}) }} onLayout={(e) => setWidth(e.nativeEvent.layout.width)} accessibilityRole="adjustable" accessibilityLabel={label} accessibilityHint="Left and right move the date" accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]} onAccessibilityAction={(event) => step(event.nativeEvent.actionName === 'increment' ? 1 : -1)}
-        {...(Platform.OS === 'web' ? { tabIndex: 0, onFocus: (event: { target?: unknown }) => setFocused(keyboardFocus(event.target)), onBlur: () => setFocused(false), onKeyDown: (event: { key?: string; nativeEvent?: { key?: string }; preventDefault?: () => void }) => { const key = event.key ?? event.nativeEvent?.key; if (key !== 'ArrowLeft' && key !== 'ArrowRight') return; event.preventDefault?.(); setFocused(true); step(key === 'ArrowRight' ? 1 : -1); } } : {})}>
+      <View
+        testID="scrub-chart"
+        style={{ height, borderRadius: 10, ...(focused ? { borderWidth: 2, borderColor: c.ink } : {}) }}
+        onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
+        accessibilityRole="adjustable"
+        accessibilityLabel={label}
+        accessibilityHint="Left and right move the date"
+        accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+        onAccessibilityAction={(event) => step(event.nativeEvent.actionName === 'increment' ? 1 : -1)}
+        {...(Platform.OS === 'web'
+          ? {
+              tabIndex: 0,
+              onFocus: (event: { target?: unknown }) => setFocused(keyboardFocus(event.target)),
+              onBlur: () => setFocused(false),
+              onKeyDown: (event: { key?: string; nativeEvent?: { key?: string }; preventDefault?: () => void }) => {
+                const key = event.key ?? event.nativeEvent?.key;
+                if (key !== 'ArrowLeft' && key !== 'ArrowRight') return;
+                event.preventDefault?.();
+                setFocused(true);
+                step(key === 'ArrowRight' ? 1 : -1);
+              },
+            }
+          : {})}
+      >
         {geo && (
           <Svg width={width} height={height}>
             <Defs>
               <ClipPath id={`${clipId}past`}><Rect x={0} y={0} width={Math.max(0, sx)} height={height} /></ClipPath>
               <ClipPath id={`${clipId}after`}><Rect x={sx} y={0} width={Math.max(0, width - sx)} height={height} /></ClipPath>
             </Defs>
-            <Line x1={0} x2={width} y1={geo.baseY} y2={geo.baseY} stroke={c.line2} strokeWidth={1} strokeDasharray="2 5" />
+            <Line x1={0} x2={width} y1={geo.primary.baseY} y2={geo.primary.baseY} stroke={c.line2} strokeWidth={1} strokeDasharray="2 5" />
+            {scrub !== null && (
+              <Line x1={sx} x2={sx} y1={TOP - 6} y2={height - BOTTOM + 2} stroke={c.line2} strokeWidth={1} strokeDasharray="3 4" />
+            )}
+
             {scrub === null ? (
-              <>
-                <Path d={geo.d} fill="none" stroke={c.line2} strokeWidth={2} strokeLinejoin="round" />
-                <AnimatedPath d={geo.d} fill="none" stroke={color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" strokeDasharray={[len, len]} animatedProps={animatedProps} />
-                <Circle cx={geo.x(n - 1)} cy={geo.y(values[n - 1])} r={9} fill={color} opacity={0.18} />
-                <Circle cx={geo.x(n - 1)} cy={geo.y(values[n - 1])} r={4} fill={color} />
-              </>
+              multi ? (
+                <>
+                  {geo.lines.map((line) => {
+                    const lastPt = line.pts[line.pts.length - 1];
+                    return (
+                      <ReactFragmentLike key={line.id}>
+                        <Path
+                          d={line.d}
+                          fill="none"
+                          stroke={line.color}
+                          strokeWidth={line.dashed ? 2 : 2.25}
+                          strokeLinejoin="round"
+                          strokeLinecap="round"
+                          strokeDasharray={line.dashed ? '5 4' : undefined}
+                        />
+                        <Circle cx={lastPt[0]} cy={lastPt[1]} r={7} fill={line.color} opacity={0.18} />
+                        <Circle cx={lastPt[0]} cy={lastPt[1]} r={3.5} fill={line.color} />
+                      </ReactFragmentLike>
+                    );
+                  })}
+                </>
+              ) : (
+                <>
+                  <Path d={geo.primary.d} fill="none" stroke={c.line2} strokeWidth={2} strokeLinejoin="round" />
+                  <AnimatedPath
+                    d={geo.primary.d}
+                    fill="none"
+                    stroke={geo.primary.color}
+                    strokeWidth={2.25}
+                    strokeLinejoin="round"
+                    strokeLinecap="round"
+                    strokeDasharray={[len, len]}
+                    animatedProps={animatedProps}
+                  />
+                  <Circle cx={geo.primary.pts[n - 1][0]} cy={geo.primary.pts[n - 1][1]} r={9} fill={geo.primary.color} opacity={0.18} />
+                  <Circle cx={geo.primary.pts[n - 1][0]} cy={geo.primary.pts[n - 1][1]} r={4} fill={geo.primary.color} />
+                </>
+              )
             ) : (
               <>
-                {/* Up to the picked point the line is solid; after it, it steps back. */}
-                <Path d={geo.d} fill="none" stroke={color} strokeWidth={2.5} strokeLinejoin="round" strokeLinecap="round" clipPath={`url(#${clipId}past)`} />
-                <Path d={geo.d} fill="none" stroke={c.line2} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" clipPath={`url(#${clipId}after)`} />
-                <Circle cx={sx} cy={geo.y(values[scrub])} r={15} fill={c.ink} opacity={0.1} />
-                <Circle cx={sx} cy={geo.y(values[scrub])} r={5.5} fill={color} />
+                {geo.lines.map((line) => {
+                  const pt = line.pts[scrub];
+                  return (
+                    <ReactFragmentLike key={line.id}>
+                      <Path
+                        d={line.d}
+                        fill="none"
+                        stroke={line.color}
+                        strokeWidth={line.dashed ? 2 : 2.5}
+                        strokeLinejoin="round"
+                        strokeLinecap="round"
+                        strokeDasharray={line.dashed ? '5 4' : undefined}
+                        clipPath={`url(#${clipId}past)`}
+                      />
+                      <Path
+                        d={line.d}
+                        fill="none"
+                        stroke={multi ? line.color : c.line2}
+                        strokeOpacity={multi ? 0.28 : 1}
+                        strokeWidth={2}
+                        strokeLinejoin="round"
+                        strokeLinecap="round"
+                        strokeDasharray={line.dashed ? '5 4' : undefined}
+                        clipPath={`url(#${clipId}after)`}
+                      />
+                      <Circle cx={pt[0]} cy={pt[1]} r={multi ? 9 : 15} fill={multi ? line.color : c.ink} opacity={0.14} />
+                      <Circle cx={pt[0]} cy={pt[1]} r={multi ? 4.5 : 5.5} fill={line.color} />
+                    </ReactFragmentLike>
+                  );
+                })}
               </>
             )}
           </Svg>
@@ -177,11 +361,15 @@ export function ScrubChart({ values, times, height, up, drawKey, pinned, onPrevi
           </View>
         ))}
         {timeTicks.map((t) => (
-          <View key={t.text} pointerEvents="none" style={{ position: 'absolute', bottom: 2, left: t.x - 40, width: 80, alignItems: 'center' }}>
+          <View key={t.text} pointerEvents="none" style={{ position: 'absolute', bottom: 2, left: Math.max(0, Math.min(width - 80, t.x - 40)), width: 80, alignItems: 'center' }}>
             <Txt v="small" c="ink3" numberOfLines={1} style={{ fontSize: 11.5 }}>{t.text}</Txt>
           </View>
         ))}
       </View>
     </GestureDetector>
   );
+}
+
+function ReactFragmentLike({ children }: { children: React.ReactNode }) {
+  return <>{children}</>;
 }

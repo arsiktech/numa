@@ -6,9 +6,18 @@ import type { CloudCurrency } from '@/cloud/api';
 import { useSession } from '@/cloud/session';
 import { formatMoney, formatPercent } from '@/domain/money';
 import { compositionAt } from '@/data/composition';
+import { buildExpenseCategories } from '@/data/expenseCategories';
 import { homeMovementReport } from '@/data/homeMovers';
 import { dayGroupOf, type DayGroup } from '@/data/day';
 import { pointLabel, rangeWords, ranges, tickLabel, type Range } from '@/data/series';
+import {
+  buildTrajectory,
+  DEFAULT_TRAJECTORY_VISIBILITY,
+  toggleTrajectoryMetric,
+  TRAJECTORY_METRICS,
+  type TrajectoryMetricId,
+  type TrajectoryVisibility,
+} from '@/data/trajectory';
 import { useCloudHome, useDemoHome, type HomeModel } from '@/data/useHome';
 import { usePrefs } from '@/state/prefs';
 import { useTheme } from '@/theme/theme';
@@ -19,6 +28,7 @@ import { CompositionBar, type Lens } from '@/ui/CompositionBar';
 import { CurrencyScope, useMoney } from '@/ui/money';
 import { EarningsTeaser } from '@/earnings/EarningsTeaser';
 import { MoneyMapTeaser } from '@/loans/MoneyMapTeaser';
+import { ExpenseCategories } from '@/ui/ExpenseCategories';
 import { LiquidBreakdown } from '@/ui/LiquidBreakdown';
 import { MonthTeaser } from '@/ui/MonthTeaser';
 import { useMovers } from '@/ui/MoversContext';
@@ -27,12 +37,12 @@ import { usePanelOpen } from '@/ui/Panel';
 import { BarButtons, PinnedScreen } from '@/ui/PinnedScreen';
 import { NeedsYou } from '@/ui/NeedsYou';
 import { Odometer } from '@/ui/Odometer';
-import { ScrubChart } from '@/ui/ScrubChart';
+import { ScrubChart, type ChartSeries } from '@/ui/ScrubChart';
 import { arrowProps } from '@/ui/keys';
 import { Txt } from '@/ui/Txt';
 
 const tabs: { lens: Lens; label: string }[] = [
-  { lens: 'net', label: 'Net worth' },
+  { lens: 'net', label: 'Net Worth' },
   { lens: 'liquid', label: 'Liquid' },
   { lens: 'cash', label: 'Cash' },
 ];
@@ -51,12 +61,12 @@ export default function HomeScreen() {
 }
 
 function DemoHome({ canSignIn }: { canSignIn: boolean }) {
-  const [range, setRange] = useState<Range>('1D');
+  const [range, setRange] = useState<Range>('1M');
   return <HomeView model={useDemoHome(range)} range={range} setRange={setRange} canSignIn={canSignIn} />;
 }
 
 function CloudHome() {
-  const [range, setRange] = useState<Range>('1D');
+  const [range, setRange] = useState<Range>('1M');
   return <HomeView model={useCloudHome(range)} range={range} setRange={setRange} canSignIn={false} />;
 }
 
@@ -174,41 +184,109 @@ function Ready({ model, range, setRange, lens, shell, wide }: { model: Extract<H
   // A drag previews a date; letting go (or a tap) keeps it, by time, until "Back to today".
   const [preview, setPreview] = useState<number | null>(null);
   const [pinnedAt, setPinnedAt] = useState<number | null>(null);
+  const [visibleMetrics, setVisibleMetrics] = useState<TrajectoryVisibility>(DEFAULT_TRAJECTORY_VISIBILITY);
   const { summary, points, currency } = model;
-  const pinnedIdx = pinnedAt === null ? -1 : points.findIndex((p) => p.t === pinnedAt);
-  const pinned = pinnedIdx >= 0 && pinnedIdx < points.length - 1 ? pinnedIdx : null;
-  const scrub = preview ?? pinned;
+
+  const trajectoryResult = useMemo(
+    () => buildTrajectory({
+      points,
+      history: model.history,
+      summary,
+      transactions: model.transactions,
+      currency,
+      fx: model.fx,
+      range,
+      now: model.now,
+    }),
+    [points, model.history, summary, model.transactions, currency, model.fx, range, model.now],
+  );
+  const trajectory = trajectoryResult.points;
+
+  const expenseBreakdown = useMemo(
+    () => buildExpenseCategories({
+      transactions: model.transactions,
+      categories: model.categories,
+      accounts: model.accounts,
+      currency,
+      fx: model.fx,
+      now: model.now,
+    }),
+    [model.transactions, model.categories, model.accounts, currency, model.fx, model.now],
+  );
+
+  const pinnedIdx = pinnedAt === null ? -1 : trajectory.findIndex((p) => p.t === pinnedAt);
+  const pinned = pinnedIdx >= 0 && pinnedIdx < trajectory.length - 1 ? pinnedIdx : null;
+  const scrub = preview !== null && preview < trajectory.length ? preview : pinned;
   const unpin = () => { setPinnedAt(null); setPreview(null); };
   const coach = !seenTips.includes(COACH) && model.hasHistory && !model.empty;
 
-  // Demo history scales with the lens. Real history is saved for net worth only, so the
-  // chart stays on net worth and the figure shows the lens value today.
+  const metricColor: Record<TrajectoryMetricId, string> = {
+    netWorth: c.up,
+    liquidNetWorth: c.catBlue,
+    liabilities: c.down,
+    expenses: c.warn,
+    income: c.catViolet,
+  };
+
+  // The trajectory chart and its Total Net Worth metric always represent true Total Net Worth
+  // (never scaled down to Cash or Liquid), while the hero shows today's selected lens at rest.
   const lensNow = lens === 'net' ? summary.netCents : lens === 'liquid' ? summary.liquidAfterDebtsCents : summary.cashCents;
-  // Liquid after debts can be negative or tiny, so scaling the demo line by it would flip or flatten the chart: only Cash scales it.
-  const chartFollowsLens = (model.source === 'demo' && lens !== 'liquid') || lens === 'net';
-  const rawRatio = model.source === 'demo' && lens === 'cash' && summary.netCents !== 0 ? lensNow / summary.netCents : 1;
-  const ratio = Number.isFinite(rawRatio) ? rawRatio : 1;
-  const values = points.map((p) => Math.round(p.cents * ratio));
-  values[values.length - 1] = model.source === 'demo' ? (lens === 'cash' ? lensNow : values[values.length - 1]) : summary.netCents;
+  const chartFollowsLens = lens === 'net';
+  const values = trajectory.map((p) => p.netWorth);
   const idx = scrub ?? values.length - 1;
   const shown = scrub !== null || chartFollowsLens ? values[idx] : lensNow;
   const diff = values[idx] - values[0];
   const up = diff >= 0;
   const showChange = chartFollowsLens && model.hasHistory;
+
+  const isMetricAvailable = (id: TrajectoryMetricId) => {
+    if (id === 'expenses') return model.flowReady && trajectoryResult.unconvertedExpenses === 0;
+    if (id === 'income') return model.flowReady && trajectoryResult.unconvertedIncome === 0;
+    return true;
+  };
+  const activeMetricDefs = TRAJECTORY_METRICS.filter((m) => visibleMetrics[m.id]);
+  const plottableMetricDefs = activeMetricDefs.filter((m) => isMetricAvailable(m.id));
+  const chartSeries: ChartSeries[] = (plottableMetricDefs.length > 0 ? plottableMetricDefs : [TRAJECTORY_METRICS[0]]).map((m) => ({
+    id: m.id,
+    label: m.label,
+    values: m.id === 'netWorth' ? values : trajectory.map((p) => p[m.id]),
+    color: m.id === 'netWorth' && plottableMetricDefs.length <= 1 ? (up ? c.up : c.down) : metricColor[m.id],
+    scaleGroup: m.group,
+  }));
+  const hasDualScale = plottableMetricDefs.some((m) => m.group === 'balance') && plottableMetricDefs.some((m) => m.group === 'flow');
+  const activePoint = trajectory[idx] ?? trajectory[trajectory.length - 1];
+  const flowUnavailableReason = (() => {
+    const wantsExp = visibleMetrics.expenses;
+    const wantsInc = visibleMetrics.income;
+    if (!wantsExp && !wantsInc) return null;
+    if (!model.flowReady) return 'Loading full transaction history for this range…';
+    const unconverted = (wantsExp ? trajectoryResult.unconvertedExpenses : 0) + (wantsInc ? trajectoryResult.unconvertedIncome : 0);
+    if (unconverted > 0) return `${unconverted} ${unconverted === 1 ? 'transaction' : 'transactions'} in another currency need today’s exchange rate.`;
+    return null;
+  })();
+  const chartLabel = activeMetricDefs.length === 1
+    ? `${activeMetricDefs[0].label} over time`
+    : `${activeMetricDefs.map((m) => m.label).join(', ')} over time`;
+
   const openMovers = () => {
     if (!model.available || !Number.isSafeInteger(diff)) return;
     movers.open({ currency, report: homeMovementReport({
-      items: model.items, basis: model.movementBasis, headlineCents: diff, from: points[0].t,
-      to: points[idx].t, now: model.now, range, lens, currency, fx: model.fx,
+      items: model.items, basis: model.movementBasis, headlineCents: diff, from: trajectory[0].t,
+      to: trajectory[idx].t, now: model.now, range, lens, currency, fx: model.fx,
     }) });
     router.push('/movers');
   };
   // The blocks follow the finger too: the last point is today, so it shows the live split.
-  const composition = useMemo(() => compositionAt(scrub !== null && idx < points.length - 1 ? points[idx] : null, summary, model.source), [scrub, idx, points, summary, model.source]);
-  // A kept date with a saved split opens that date's details; otherwise the blocks open today's items.
-  const keptPoint = preview === null && pinned !== null ? points[pinned] : null;
-  const openDay = keptPoint?.parts && model.source === 'cloud'
-    ? (group?: DayGroup) => router.push({ pathname: '/day/[t]', params: { t: String(keptPoint.t), ...(group ? { group } : {}) } })
+  const composition = useMemo(() => {
+    const point = scrub !== null && idx < trajectory.length - 1
+      ? { t: trajectory[idx].t, cents: trajectory[idx].netWorth, parts: trajectory[idx].parts }
+      : null;
+    return compositionAt(point, summary, model.source);
+  }, [scrub, idx, trajectory, summary, model.source]);
+  // Only a real saved snapshot opens `/day/[t]`; carried-forward days never link to a missing snapshot page.
+  const keptPoint = preview === null && pinned !== null ? trajectory[pinned] : null;
+  const openDay = keptPoint?.savedSnapshotAt !== undefined && model.source === 'cloud'
+    ? (group?: DayGroup) => router.push({ pathname: '/day/[t]', params: { t: String(keptPoint.savedSnapshotAt), ...(group ? { group } : {}) } })
     : undefined;
 
   const hero = wide ? typeScale.display : typeScale.hero;
@@ -219,7 +297,7 @@ function Ready({ model, range, setRange, lens, shell, wide }: { model: Extract<H
 
   const heroBlock = (
     <View>
-      {model.source === 'demo' && <Txt v="body" c="ink2" style={{ marginBottom: 8 }} maxFontSizeMultiplier={1.4}>Net worth, cash flow and what needs you, on every device.</Txt>}
+      {model.source === 'demo' && <Txt v="body" c="ink2" style={{ marginBottom: 8 }} maxFontSizeMultiplier={1.4}>Net Worth, cash flow and what needs you, on every device.</Txt>}
       {model.available ? (
         <FitLine>
           {(k) => (
@@ -241,7 +319,7 @@ function Ready({ model, range, setRange, lens, shell, wide }: { model: Extract<H
             {/* The total above keeps its size at every text setting; capped, this row stays smaller than the total it describes. */}
             <Txt v="figure" style={{ color: up ? c.upInk : c.down }} maxFontSizeMultiplier={1.4}>{mask((up ? '▲ ' : '▼ ') + formatMoney(Math.abs(diff), currency, { cents: true }) + (values[0] ? ' ' + formatPercent(diff / Math.abs(values[0])) : ''))}</Txt>
             {/* A picked date shows above the chart, by the point; here only the change since the start. */}
-            {scrub === null && <Txt v="body" c="ink2" maxFontSizeMultiplier={1.4}>{rangeWords(range, points[0].t)}</Txt>}
+            {scrub === null && <Txt v="body" c="ink2" maxFontSizeMultiplier={1.4}>{rangeWords(range, trajectory[0].t)}</Txt>}
             <Txt v="body" c="ink3" maxFontSizeMultiplier={1.4}>›</Txt>
           </Pressable>
         ) : (
@@ -254,7 +332,7 @@ function Ready({ model, range, setRange, lens, shell, wide }: { model: Extract<H
             <Txt v="small" c="ink3" maxFontSizeMultiplier={1.4}>✕</Txt>
           </Pressable>
         )}
-        {scrub === null && model.live && range === '1D' && model.available && (
+        {scrub === null && model.live && model.available && (
           <View style={{ minHeight: 22, paddingHorizontal: 8, borderRadius: 999, backgroundColor: c.upBg, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
             <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: c.up }} />
             <Txt v="label" c="upInk" maxFontSizeMultiplier={1.3}>{model.source === 'demo' ? 'Sample data' : 'Live'}</Txt>
@@ -274,15 +352,106 @@ function Ready({ model, range, setRange, lens, shell, wide }: { model: Extract<H
     </View>
   );
 
-  const chartHeight = wide ? 280 : 190;
+  const chartHeight = wide ? 264 : 172;
   const showChart = model.available && !model.empty;
+  const metricToggles = (
+    <View
+      testID="trajectory-metric-toggles"
+      style={{ flexDirection: 'row', flexWrap: 'wrap', gap: wide ? 8 : 6, marginBottom: 6 }}
+      accessibilityLabel="Chart metrics"
+    >
+      {TRAJECTORY_METRICS.map((m) => {
+        const on = visibleMetrics[m.id];
+        const color = metricColor[m.id];
+        const val = activePoint ? (m.id === 'netWorth' ? values[idx] : activePoint[m.id]) : null;
+        return (
+          <Pressable
+            key={m.id}
+            testID={`metric-toggle-${m.id}`}
+            onPress={() => setVisibleMetrics((cur) => toggleTrajectoryMetric(cur, m.id))}
+            accessibilityRole="switch"
+            aria-checked={on}
+            accessibilityLabel={`${m.label}, ${on ? 'shown' : 'hidden'}`}
+            style={({ pressed }) => ({
+              minHeight: wide ? 36 : 32,
+              paddingHorizontal: wide ? 12 : 10,
+              paddingVertical: wide ? 6 : 5,
+              borderRadius: 999,
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 6,
+              backgroundColor: on ? c.s2 : c.s1,
+              borderWidth: 1,
+              borderColor: on ? color : c.line,
+              opacity: pressed ? 0.72 : 1,
+            })}
+          >
+            <View
+              style={{
+                width: 8,
+                height: 8,
+                borderRadius: 4,
+                backgroundColor: color,
+                opacity: on ? 1 : 0.4,
+              }}
+            />
+            <Txt
+              v="small"
+              c={on ? 'ink' : 'ink3'}
+              style={{ fontFamily: on ? 'Manrope_700Bold' : 'Manrope_600SemiBold' }}
+              maxFontSizeMultiplier={1.3}
+            >
+              {m.label}
+            </Txt>
+            {on && val !== null && (
+              <Txt v="figureSm" c="ink2" style={{ fontSize: 12 }} maxFontSizeMultiplier={1.2}>
+                {isMetricAvailable(m.id) ? money(val) : '—'}
+              </Txt>
+            )}
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+
   const chart = showChart ? (
-    <View style={{ marginHorizontal: wide ? 0 : -20 }}>
-      <ScrubChart values={values} times={model.source === 'cloud' ? points.map((p) => p.t) : undefined} height={chartHeight} up={up} drawKey={range + (chartFollowsLens ? lens : 'net')} pinned={pinned}
-        labels={{ times: points.map((p) => p.t), at: (i) => pointLabel(points[i].t, range, model.now), tick: (t) => tickLabel(t, range) }}
-        onPreview={(i) => { setPreview(i); if (i !== null && coach) seeTip(COACH); }}
-        onPin={(i) => { setPreview(null); setPinnedAt(i >= points.length - 1 ? null : points[i].t); if (coach) seeTip(COACH); }} />
-      {coach && <CoachTip title="Drag the line to go back in time" body="Let go to stay on that date, then tap a block to see what was in it." top={chartHeight * 0.45} availableHeight={chartHeight} width={wide ? 1000 : width} onDismiss={() => seeTip(COACH)} />}
+    <View style={{ gap: 4 }}>
+      {metricToggles}
+      {flowUnavailableReason && (
+        <Txt v="small" c="warn" style={{ marginBottom: 2 }}>{flowUnavailableReason}</Txt>
+      )}
+      {(activeMetricDefs.length > 1 || scrub !== null) && activePoint && (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 2 }}>
+          <Txt v="small" c="ink3">
+            {scrub !== null ? pointLabel(activePoint.t, range, model.now) : `Day-by-day · ${rangeWords(range, trajectory[0].t)}`}
+          </Txt>
+          {hasDualScale && (
+            <Txt v="small" c="ink3" style={{ fontSize: 11.5 }}>
+              Solid: balances · Dashed: cumulative flow (separate scale)
+            </Txt>
+          )}
+        </View>
+      )}
+      <View style={{ marginHorizontal: wide ? 0 : -12 }}>
+        <ScrubChart
+          values={values}
+          series={chartSeries}
+          times={trajectory.map((p) => p.t)}
+          height={chartHeight}
+          up={up}
+          drawKey={range}
+          pinned={pinned}
+          label={chartLabel}
+          labels={{
+            times: trajectory.map((p) => p.t),
+            at: (i) => pointLabel(trajectory[i].t, range, model.now),
+            tick: (t) => tickLabel(t, range),
+          }}
+          onPreview={(i) => { setPreview(i); if (i !== null && coach) seeTip(COACH); }}
+          onPin={(i) => { setPreview(null); setPinnedAt(i >= trajectory.length - 1 ? null : trajectory[i].t); if (coach) seeTip(COACH); }}
+        />
+        {coach && <CoachTip title="Drag the line to go back in time" body="Let go to stay on that date, then tap a block to see what was in it." top={chartHeight * 0.45} availableHeight={chartHeight} width={wide ? 1000 : width} onDismiss={() => seeTip(COACH)} />}
+      </View>
     </View>
   ) : null;
 
@@ -293,17 +462,21 @@ function Ready({ model, range, setRange, lens, shell, wide }: { model: Extract<H
     </View> : undefined} />
   ) : model.available ? (
     <View>
-      <CompositionBar {...composition} items={model.items} lens={lens} wide={wide} when={scrub !== null && idx < points.length - 1 ? pointLabel(points[idx].t, range, model.now) : undefined}
+      <CompositionBar {...composition} items={model.items} lens={lens} wide={wide} when={scrub !== null && idx < trajectory.length - 1 ? pointLabel(trajectory[idx].t, range, model.now) : undefined}
         onOpen={openDay ? (cat) => openDay(dayGroupOf(cat)) : undefined} />
       {notes[lens] ? <Txt v="body" c="ink2" style={{ fontSize: 13.5, marginTop: 10 }}>{notes[lens]}</Txt> : null}
       {summary.unknown.length > 0 && <Txt v="small" c="ink3" style={{ marginTop: 8 }}>{summary.unknown.length} without a value {summary.unknown.length === 1 ? 'is' : 'are'} left out.</Txt>}
       {lens === 'liquid' && <LiquidBreakdown summary={summary} pledged={model.pledged} invested={model.invested} />}
-      {lens !== 'net' && !chartFollowsLens && <Txt v="small" c="ink3" style={{ marginTop: 6 }}>{tabs.find((t) => t.lens === lens)!.label}{lens === 'liquid' ? ' after debts' : ''} today: {money(lensNow)}. The chart shows net worth.</Txt>}
+      {lens !== 'net' && !chartFollowsLens && <Txt v="small" c="ink3" style={{ marginTop: 6 }}>{tabs.find((t) => t.lens === lens)!.label}{lens === 'liquid' ? ' after debts' : ''} today: {money(lensNow)}. The chart shows Net Worth.</Txt>}
     </View>
   ) : null;
 
   const panelOpen = usePanelOpen();
   // Dragging the chart re-renders this screen on every move. These sections don't follow the finger.
+  const expensesSection = useMemo(
+    () => (!model.empty && model.available ? <ExpenseCategories breakdown={expenseBreakdown} wide={wide} /> : null),
+    [model.empty, model.available, expenseBreakdown, wide],
+  );
   const teaser = useMemo(() => <MonthTeaser month={model.month} flow={model.flow} />, [model.month, model.flow]);
   const cloudTeasers = model.source === 'cloud' && !model.empty;
   const moneyMap = useMemo(() => (cloudTeasers ? <MoneyMapTeaser /> : null), [cloudTeasers]);
@@ -321,22 +494,23 @@ function Ready({ model, range, setRange, lens, shell, wide }: { model: Extract<H
           {chart}
           {/* Beside an open panel the page is narrower, so the two columns stack. */}
           <View style={{ flexDirection: panelOpen ? 'column' : 'row', gap: panelOpen ? 28 : 48, alignItems: panelOpen ? 'stretch' : 'flex-start', marginTop: 14 }}>
-            <View style={{ flex: panelOpen ? undefined : 1.7, gap: 28 }}>{blocks}{moneyMap}{earnings}{teaser}</View>
+            <View style={{ flex: panelOpen ? undefined : 1.7, gap: 28 }}>{expensesSection}{blocks}{moneyMap}{earnings}{teaser}</View>
             <View style={{ flex: panelOpen ? undefined : 1, minWidth: 320 }}>{needs}</View>
           </View>
       </View>,
     );
   }
   return shell(
-    <>
+    <View style={{ paddingBottom: 112 }}>
       <View style={{ marginTop: 8 }}>{heroBlock}</View>
       {chart && <View style={{ marginTop: 12 }}>{chart}</View>}
       {showChart && <View style={{ marginTop: 6, marginHorizontal: -6 }}>{rangePills}</View>}
+      {expensesSection && <View style={{ marginTop: 22 }}>{expensesSection}</View>}
       <View style={{ marginTop: 28 }}>{blocks}</View>
       {moneyMap && <View style={{ marginTop: 20 }}>{moneyMap}</View>}
       {earnings}
       <View style={{ marginTop: 28 }}>{teaser}</View>
       <View style={{ marginTop: 30 }}>{needs}</View>
-    </>,
+    </View>,
   );
 }

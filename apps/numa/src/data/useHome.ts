@@ -1,7 +1,7 @@
 import { useAction, useQuery } from 'convex/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-import { cloud, type CloudCurrency } from '@/cloud/api';
+import { cloud, type CloudCategory, type CloudCurrency, type CloudTransaction } from '@/cloud/api';
 import { liquidSummary, useInvested, type Invested } from '@/loans/useInvested';
 import { useLoans } from '@/loans/useLoans';
 import { pickAttention, visibleAttention } from '@/domain/attention';
@@ -9,7 +9,7 @@ import { usePrefs } from '@/state/prefs';
 import { summarizeFlow, type FlowSummary } from '@/domain/flow';
 import { summarize, type Summary } from '@/domain/summary';
 import type { Attention, Currency } from '@/domain/types';
-import { demoAttention, demoDebts, demoHoldings, demoNow, demoOctober, demoPoints } from './demo';
+import { demoAccounts, demoAttention, demoCategories, demoDebts, demoHoldings, demoNow, demoOctober, demoPoints, demoTransactions } from './demo';
 import { useCloudData } from './cloud';
 import type { FxRate } from './fx';
 import { pledgedBacked } from './loans';
@@ -41,10 +41,16 @@ export type HomeModel =
       /** False while a record needs an exchange rate we do not have. */
       available: boolean;
       points: Point[];
+      history: Point[];
       hasHistory: boolean;
       live: boolean;
       month: string;
       flow: FlowSummary;
+      transactions: CloudTransaction[];
+      /** True when all transactions needed for the selected chart range have loaded. */
+      flowReady: boolean;
+      categories: CloudCategory[];
+      accounts: { id: string; name: string }[];
       attention: Attention[];
       empty: boolean;
       items: Item[];
@@ -56,6 +62,7 @@ export function useDemoHome(range: Range): HomeModel {
   const { dismissed } = usePrefs();
   const summary = useMemo(() => summarize(demoHoldings, demoDebts, demoNow), []);
   const items = useMemo(() => demoItems(), []);
+  const transactions = useMemo(() => demoTransactions(), []);
   const [tick, setTick] = useState(0);
   useEffect(() => {
     const id = setInterval(() => setTick((t) => t + (Math.random() - 0.42) * 7000), 1700);
@@ -65,10 +72,13 @@ export function useDemoHome(range: Range): HomeModel {
   // The demo's pledged coins back its USDC loan; the debt is covered up to their value.
   const pledgedCents = demoHoldings.filter((x) => x.liquidity.kind === 'pledged').reduce((t, x) => t + (x.valuation.kind === 'missing' ? (x.valuation.lastKnownCents ?? 0) : x.valuation.valueCents), 0);
   const points = useMemo(() => demoPoints(range, summary.netCents), [range, summary.netCents]);
+  const last = points[points.length - 1];
+  const livePoints = [...points.slice(0, -1), { ...last, t: demoNow.getTime(), cents: netCents }];
   return {
     status: 'ready', source: 'demo', scope: 'demo', now: demoNow.getTime(), currency: 'EUR', fx: null, summary, pledged: { cents: Math.min(summary.oweCents, pledgedCents), partial: false }, invested: null, available: true, items, movementBasis: { kind: 'demo' },
-    points: [...points.slice(0, -1), { t: demoNow.getTime(), cents: netCents }], hasHistory: true, live: true,
-    month: 'October', flow: summarizeFlow(demoOctober), attention: pickAttention(visibleAttention(demoAttention, dismissed, demoNow.getTime())), empty: false,
+    points: livePoints, history: livePoints, hasHistory: true, live: true,
+    month: 'October', flow: summarizeFlow(demoOctober), transactions, flowReady: true, categories: demoCategories, accounts: demoAccounts,
+    attention: pickAttention(visibleAttention(demoAttention, dismissed, demoNow.getTime())), empty: false,
   };
 }
 
@@ -113,6 +123,16 @@ export function useCloudHome(range: Range): HomeModel {
     return pricedPiecesOf(items);
   }, [cloudData, items]);
   const history = usePriceHistory(range, pieces);
+  // Snapshot carries the last 45 days of transactions; 1Y and ALL load the full range ledger so
+  // Expenses and Earnings / Income trajectories never silently understate multi-month ranges.
+  const needsExtendedLedger = cloudData.status === 'ready' && (range === '1Y' || range === 'ALL');
+  const [yearSince] = useState(() => Date.now() - 370 * 86_400_000);
+  const extendedSnapshot = useQuery(
+    cloud.portfolioSnapshot,
+    needsExtendedLedger
+      ? { portfolioId: cloudData.portfolioId, ...(range === '1Y' ? { since: yearSince } : {}) }
+      : 'skip',
+  );
   if (cloudData.status !== 'ready') return cloudData;
   const { data, now } = cloudData;
   // Money borrowed into a company or property is still owed, but is not taken from Liquid after debts.
@@ -125,12 +145,19 @@ export function useCloudHome(range: Range): HomeModel {
     ? denseSeries(range as HistoryRange, now, summary.netCents, pieces, history) : null;
   const today = range === '1D' && !dense ? todayFromMarkets(now, summary.netCents, marketsToday) : null;
   const { points, hasHistory } = dense ? { points: dense, hasHistory: true } : today ?? seriesFor(data.history, now, summary.netCents, range);
+  const accounts = [
+    ...cloudData.snapshot.assets.map((a) => ({ id: a.id, name: a.name })),
+    ...cloudData.snapshot.liabilities.map((l) => ({ id: l.id, name: l.name })),
+  ];
+  const flowReady = !needsExtendedLedger || extendedSnapshot !== undefined;
+  const transactions = needsExtendedLedger ? (extendedSnapshot?.transactions ?? cloudData.snapshot.transactions) : cloudData.snapshot.transactions;
   return {
     status: 'ready', source: 'cloud', scope: `${cloudData.boot.profile.userId}:${cloudData.portfolioId}`, now, currency: data.currency, fx: cloudData.fx, summary,
     pledged: loans.status === 'ready' ? pledgedBacked(loans.loans) : null, invested,
     available: data.unconverted.length === 0 && [summary.netCents, summary.ownCents, summary.oweCents, summary.liquidCents, summary.liquidAfterDebtsCents, summary.cashCents, ...points.map((p) => p.cents)].every(Number.isSafeInteger),
     items, movementBasis: dense && history && range !== 'ALL' ? { kind: 'history', range, pieces, history } : { kind: today ? 'quotes' : 'saved' },
-    points, hasHistory, live: priced.length > 0,
-    month: data.month.month, flow: summarizeFlow(data.month), attention: pickAttention(visibleAttention(data.attention, dismissed, now)), empty: data.empty,
+    points, history: data.history, hasHistory, live: priced.length > 0,
+    month: data.month.month, flow: summarizeFlow(data.month), transactions, flowReady, categories: cloudData.snapshot.categories, accounts,
+    attention: pickAttention(visibleAttention(data.attention, dismissed, now)), empty: data.empty,
   };
 }
