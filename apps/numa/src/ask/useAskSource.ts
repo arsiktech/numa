@@ -22,7 +22,7 @@ import type { DraftSaveIntent } from './draftSave';
 
 export type Saved = { undo: () => Promise<void> };
 export type AskSource =
-  | { status: 'loading' }
+  | { status: 'loading' | 'error' | 'needsSpace' }
   | {
       status: 'ready'; demo: boolean; contextKey: string; ctx: AskContext; answers: AnswerData; save: (d: Draft, intent?: DraftSaveIntent) => Promise<Saved>;
       prepareSave?: (d: Draft) => DraftSaveIntent;
@@ -60,7 +60,7 @@ export function useCloudAskSource(): AskSource {
   const scope = useMemo(() => ({ key }), [key]);
   const current = useRef<typeof scope | null>(scope);
   useEffect(() => { current.current = scope; return () => { current.current = null; }; }, [scope]);
-  if (data.status !== 'ready') return { status: 'loading' };
+  if (data.status !== 'ready') return { status: data.status };
   const { snapshot, data: home, fx, portfolioId } = data;
   // The same Liquid after debts as Home: money borrowed into a company is owed but not taken from it.
   const summary = liquidSummary(data.summary, invested);

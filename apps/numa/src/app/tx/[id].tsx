@@ -19,6 +19,7 @@ import { useTheme } from '@/theme/theme';
 import { useMoney } from '@/ui/money';
 import { Screen } from '@/ui/Screen';
 import { useToast } from '@/ui/Toast';
+import { PortfolioStatus } from '@/ui/PortfolioStatus';
 import { Txt } from '@/ui/Txt';
 
 /** One transaction: what it was, when, and in which category; edit or delete with Undo. */
@@ -32,16 +33,7 @@ function Loaded({ id }: { id: string }) {
   const cloud = useCloudData();
   const ready = cloud.status === 'ready' ? cloud : null;
   const tx = useTransaction(ready?.snapshot ?? null, ready?.portfolioId ?? null, id);
-  if (cloud.status === 'error') return (
-    <Screen>
-      <Txt c="ink2" accessibilityRole="alert" style={{ marginTop: 16 }}>{cloud.message}</Txt>
-      <Pressable onPress={cloud.retry} accessibilityRole="button" style={{ minHeight: 48, justifyContent: 'center' }}>
-        <Txt v="cardTitle">Try again</Txt>
-      </Pressable>
-    </Screen>
-  );
-  if (cloud.status === 'needsSpace') return <Screen><Txt c="ink2">Choose a space to see its transactions.</Txt></Screen>;
-  if (!ready || tx === undefined) return <Screen><ActivityIndicator style={{ marginTop: 60 }} accessibilityLabel="Loading" /></Screen>;
+  if (!ready || tx === undefined) return <Screen><PortfolioStatus /></Screen>;
   if (!tx) return <Screen><Txt c="ink2" style={{ marginTop: 20 }}>This transaction isn’t here anymore. It may have been deleted.</Txt></Screen>;
   const canEdit = ready.space.role === 'owner' || ready.space.role === 'editor';
   return (

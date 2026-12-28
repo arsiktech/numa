@@ -22,6 +22,7 @@ import { BarButtons, PinnedScreen } from '@/ui/PinnedScreen';
 import { useToast } from '@/ui/Toast';
 import { Hint } from '@/ui/Hint';
 import { SkeletonBlocks } from '@/ui/Skeleton';
+import { PortfolioStatus } from '@/ui/PortfolioStatus';
 import { Txt } from '@/ui/Txt';
 
 type PlanData = {
@@ -60,17 +61,7 @@ function CloudPlan() {
       limits: limits(snapshot, home.currency, fx, date),
     };
   }, [cloud, past]);
-  const { c } = useTheme();
-  if (cloud.status === 'error') return (
-    <Shell>
-      <View style={{ marginTop: 24, gap: 12 }}>
-        <Txt v="body" c="ink2">{cloud.message}</Txt>
-        <Pressable onPress={cloud.retry} accessibilityRole="button" style={({ pressed }) => ({ alignSelf: 'flex-start', minHeight: 48, paddingHorizontal: 16, borderRadius: 999, backgroundColor: c.ink, justifyContent: 'center', opacity: pressed ? 0.72 : 1 })}>
-          <Txt v="body" c="bg" style={{ fontFamily: 'Manrope_700Bold' }}>Try again</Txt>
-        </Pressable>
-      </View>
-    </Shell>
-  );
+  if (cloud.status === 'error' || cloud.status === 'needsSpace') return <Shell><PortfolioStatus /></Shell>;
   if (!data) return <Shell><SkeletonBlocks /></Shell>;
   return <PlanView data={data} />;
 }

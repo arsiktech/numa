@@ -24,6 +24,7 @@ import { CurrencyScope, useMoney } from '@/ui/money';
 import { BarButtons, PinnedScreen } from '@/ui/PinnedScreen';
 import { choiceKeys } from '@/ui/keys';
 import { SkeletonBlocks } from '@/ui/Skeleton';
+import { PortfolioStatus } from '@/ui/PortfolioStatus';
 import { Txt } from '@/ui/Txt';
 
 type FlowData = {
@@ -57,21 +58,9 @@ function CloudFlow() {
       categories: snapshot.categories, fx, recurring: recurringRows(snapshot.recurring ?? [], currency, fx, now),
     };
   }, [cloud]);
-  if (cloud.status === 'error') return <Shell><LoadError message={cloud.message} onRetry={cloud.retry} /></Shell>;
+  if (cloud.status === 'error' || cloud.status === 'needsSpace') return <Shell><PortfolioStatus /></Shell>;
   if (!data) return <Shell><SkeletonBlocks /></Shell>;
   return <FlowView key={data.portfolioId} data={data} />;
-}
-
-function LoadError({ message, onRetry }: { message: string; onRetry: () => void }) {
-  const { c } = useTheme();
-  return (
-    <View style={{ marginTop: 24, gap: 12 }}>
-      <Txt v="body" c="ink2">{message}</Txt>
-      <Pressable onPress={onRetry} accessibilityRole="button" style={({ pressed }) => ({ alignSelf: 'flex-start', minHeight: 48, paddingHorizontal: 16, borderRadius: 999, backgroundColor: c.ink, justifyContent: 'center', opacity: pressed ? 0.72 : 1 })}>
-        <Txt v="body" c="bg" style={{ fontFamily: 'Manrope_700Bold' }}>Try again</Txt>
-      </Pressable>
-    </View>
-  );
 }
 
 function PageTitle({ text, compact }: { text: string; compact: boolean }) {

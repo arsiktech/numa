@@ -18,6 +18,7 @@ import { useTheme } from '@/theme/theme';
 import { choiceKeys } from '@/ui/keys';
 import { Screen } from '@/ui/Screen';
 import { useToast } from '@/ui/Toast';
+import { PortfolioStatus } from '@/ui/PortfolioStatus';
 import { Txt } from '@/ui/Txt';
 
 const KIND_WORDS = { transactions: 'transactions', balances: 'accounts and debts', holdings: 'holdings' } as const;
@@ -76,7 +77,7 @@ function Importer() {
   const span = useMemo(() => (reading ? transactionSpan(previewImport(table, { ...reading, existingTx: [] }).rows) : null), [reading, table]);
   const saved = useLedgerOutline(cloud.status === 'ready' ? cloud.portfolioId : null, span);
   const preview = useMemo(() => (reading && saved ? previewImport(table, { ...reading, existingTx: saved }) : null), [reading, table, saved]);
-  if (cloud.status !== 'ready') return <Screen><ActivityIndicator style={{ marginTop: 60 }} accessibilityLabel="Loading" /></Screen>;
+  if (cloud.status !== 'ready') return <Screen><PortfolioStatus /></Screen>;
 
   const fresh = () => { setResult(null); setUndone(false); };
   /** Opens the first tab Numa understands: a wealth log, or a table whose columns it recognises. */
