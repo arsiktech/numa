@@ -85,3 +85,68 @@ test('keeps unmasked action button labels and accessible names when Hide amounts
   expect(watchButton).toBeDefined();
   expect(watchButton.props.accessibilityLabel).toBe('Use €12,650');
 });
+
+test('masks non-ASCII Unicode decimal digits when Hide amounts is on and preserves them when off', () => {
+  const unicodeItems: Attention[] = [
+    {
+      id: 'due-rent',
+      urgency: 'due',
+      title: 'Rent €١٬٨٠٠ is due 15 Oct',
+      body: 'Pay it on time to avoid fees.',
+      primary: 'Got it',
+      secondary: 'Later',
+      doneText: 'Hidden until you reopen Numa.',
+      raisedAt: '2026-10-11T08:00:00Z',
+    },
+    {
+      id: 'unicode-actions',
+      urgency: 'housekeeping',
+      title: 'Watch value is ٧ months old',
+      body: 'Similar watches sold for €１１,９００ to €１３,４００.',
+      primary: 'Use €１２,６５０',
+      secondary: 'Pay $٤٥٠',
+      doneText: 'Updated to €１２,６５０',
+      raisedAt: '2026-10-11T09:00:00Z',
+    },
+  ];
+
+  mockHideAmounts = true;
+  act(() => { tree = TestRenderer.create(<NeedsYou items={unicodeItems} />); });
+
+  expect(textIn(tree!.root)).toContain('Rent €•٬••• is due •• Oct');
+  expect(textIn(tree!.root)).toContain('Watch value is • months old');
+  expect(textIn(tree!.root)).toContain('Similar watches sold for €••,••• to €••,•••.');
+  expect(textIn(tree!.root)).not.toContain('Rent €١٬٨٠٠');
+  expect(textIn(tree!.root).replace('Needs you · 2max 3 a day', '')).not.toMatch(/\p{Nd}/u);
+
+  const primary = press('Use €••,•••');
+  const secondary = press('Pay $•••');
+  expect(primary).toBeDefined();
+  expect(primary.props.accessibilityLabel).toBe('Use €••,•••');
+  expect(secondary).toBeDefined();
+  expect(secondary.props.accessibilityLabel).toBe('Pay $•••');
+  for (const button of buttons()) {
+    expect(textIn(button)).not.toMatch(/\p{Nd}/u);
+    expect(button.props.accessibilityLabel ?? textIn(button)).not.toMatch(/\p{Nd}/u);
+  }
+
+  // Survives Got it and Undo without revealing non-ASCII digits.
+  act(() => { press('Got it').props.onPress(); });
+  expect(textIn(tree!.root)).toContain('Rent €•٬••• is due •• Oct');
+  expect(textIn(tree!.root)).not.toContain('Rent €١٬٨٠٠');
+  act(() => { press('Undo').props.onPress(); });
+  expect(textIn(tree!.root)).toContain('Rent €•٬••• is due •• Oct');
+  expect(textIn(tree!.root)).not.toContain('Rent €١٬٨٠٠');
+
+  act(() => { tree!.unmount(); });
+  mockHideAmounts = false;
+  act(() => { tree = TestRenderer.create(<NeedsYou items={unicodeItems} />); });
+
+  expect(textIn(tree!.root)).toContain('Rent €١٬٨٠٠ is due 15 Oct');
+  const unmaskedPrimary = press('Use €１２,６５０');
+  const unmaskedSecondary = press('Pay $٤٥٠');
+  expect(unmaskedPrimary).toBeDefined();
+  expect(unmaskedPrimary.props.accessibilityLabel).toBe('Use €１２,６５０');
+  expect(unmaskedSecondary).toBeDefined();
+  expect(unmaskedSecondary.props.accessibilityLabel).toBe('Pay $٤٥٠');
+});

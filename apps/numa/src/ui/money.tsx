@@ -24,7 +24,7 @@ export function useMoney(): MoneyValue {
   const currency = useContext(CurrencyContext);
   const { hideAmounts: hidden } = usePrefs();
   return useMemo(() => {
-    const mask = (text: string) => (hidden ? text.replace(/[0-9]/g, '•') : text);
+    const mask = (text: string) => (hidden ? text.replace(/\p{Nd}/gu, '•') : text);
     return {
       currency,
       hidden,
