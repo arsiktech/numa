@@ -15,18 +15,22 @@ function Card({ item, index, done, readOnly, onPrimary, onLater, onUndo }: { ite
   const { c } = useTheme();
   const { mask } = useMoney();
   const reduce = useReducedMotion();
-  const action = (label: string, onPress: () => void, filled: boolean) => (
-    <Pressable
-      onPress={readOnly ? undefined : onPress}
-      disabled={readOnly}
-      accessibilityRole="button"
-      accessibilityState={{ disabled: readOnly }}
-      aria-disabled={readOnly}
-      style={({ pressed }) => ({ minHeight: 44, paddingHorizontal: filled ? 16 : 12, borderRadius: filled ? 999 : 0, backgroundColor: filled ? (readOnly ? c.s2 : c.ink) : 'transparent', justifyContent: 'center', opacity: pressed ? 0.72 : 1 })}
-    >
-      <Txt v="body" c={filled ? (readOnly ? 'ink2' : 'bg') : readOnly ? 'ink3' : 'ink'} style={{ fontFamily: 'Manrope_700Bold' }}>{label}</Txt>
-    </Pressable>
-  );
+  const action = (label: string, onPress: () => void, filled: boolean) => {
+    const shown = mask(label);
+    return (
+      <Pressable
+        onPress={readOnly ? undefined : onPress}
+        disabled={readOnly}
+        accessibilityRole="button"
+        accessibilityLabel={shown}
+        accessibilityState={{ disabled: readOnly }}
+        aria-disabled={readOnly}
+        style={({ pressed }) => ({ minHeight: 44, paddingHorizontal: filled ? 16 : 12, borderRadius: filled ? 999 : 0, backgroundColor: filled ? (readOnly ? c.s2 : c.ink) : 'transparent', justifyContent: 'center', opacity: pressed ? 0.72 : 1 })}
+      >
+        <Txt v="body" c={filled ? (readOnly ? 'ink2' : 'bg') : readOnly ? 'ink3' : 'ink'} style={{ fontFamily: 'Manrope_700Bold' }}>{shown}</Txt>
+      </Pressable>
+    );
+  };
   return (
     <Animated.View entering={reduce ? undefined : FadeInDown.delay(300 + index * 90).duration(500)} style={{ padding: 16, borderRadius: 20, backgroundColor: c.s1, opacity: done ? 0.65 : 1, flexDirection: 'row', gap: 10 }}>
       <View style={{ width: 8, height: 8, marginTop: 6, borderRadius: 4, backgroundColor: c[dot[item.urgency]] }} />
@@ -36,7 +40,7 @@ function Card({ item, index, done, readOnly, onPrimary, onLater, onUndo }: { ite
         {done ? (
           <View style={{ marginTop: 8, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
             <IconCheck color={c.upInk} />
-            <Txt v="body" c="upInk" style={{ fontFamily: 'Manrope_700Bold' }}>{item.doneText}</Txt>
+            <Txt v="body" c="upInk" style={{ fontFamily: 'Manrope_700Bold' }}>{mask(item.doneText)}</Txt>
             <Pressable onPress={onUndo} accessibilityRole="button" hitSlop={8} style={{ paddingHorizontal: 6, minHeight: 30, justifyContent: 'center' }}>
               <Txt v="body" c="ink2" style={{ fontFamily: 'Manrope_700Bold' }}>Undo</Txt>
             </Pressable>
