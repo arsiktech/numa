@@ -28,7 +28,7 @@ import { BarButtons, PinnedScreen } from '@/ui/PinnedScreen';
 import { NeedsYou } from '@/ui/NeedsYou';
 import { Odometer } from '@/ui/Odometer';
 import { ScrubChart } from '@/ui/ScrubChart';
-import { arrowProps } from '@/ui/keys';
+import { choiceKeys } from '@/ui/keys';
 import { Txt } from '@/ui/Txt';
 
 const tabs: { lens: Lens; label: string }[] = [
@@ -91,9 +91,9 @@ function StartSpace({ create }: { create: (currency: CloudCurrency) => Promise<v
       body="Pick the currency Numa adds everything up in. You can hold money in both."
       action={
         <View style={{ gap: 4 }}>
-          <View style={{ flexDirection: 'row', gap: 4, padding: 4, borderRadius: 999, backgroundColor: c.s2, alignSelf: 'flex-start', marginTop: 6 }} accessibilityRole="radiogroup">
+          <View style={{ flexDirection: 'row', gap: 4, padding: 4, borderRadius: 999, backgroundColor: c.s2, alignSelf: 'flex-start', marginTop: 6 }} accessibilityRole="radiogroup" accessibilityLabel="Portfolio currency">
             {(['EUR', 'USD'] as const).map((cur) => (
-              <Pressable key={cur} onPress={() => setCurrency(cur)} accessibilityRole="radio" aria-checked={currency === cur} style={{ minWidth: 72, minHeight: 36, borderRadius: 999, alignItems: 'center', justifyContent: 'center', backgroundColor: currency === cur ? c.bg : 'transparent' }}>
+              <Pressable key={cur} onPress={() => setCurrency(cur)} {...choiceKeys(currency === cur)} accessibilityRole="radio" aria-checked={currency === cur} style={{ minWidth: 72, minHeight: 36, borderRadius: 999, alignItems: 'center', justifyContent: 'center', backgroundColor: currency === cur ? c.bg : 'transparent' }}>
                 <Txt v="body" c={currency === cur ? 'ink' : 'ink3'} style={{ fontFamily: 'Manrope_700Bold' }}>{cur === 'EUR' ? '€ Euro' : '$ Dollar'}</Txt>
               </Pressable>
             ))}
@@ -111,9 +111,9 @@ function StartSpace({ create }: { create: (currency: CloudCurrency) => Promise<v
 
 function LensTabs({ lens, setLens, wide, compact }: { lens: Lens; setLens: (l: Lens) => void; wide: boolean; compact?: boolean }) {
   return (
-    <View style={{ flexDirection: 'row', gap: wide ? 22 : compact ? 14 : 18 }} accessibilityRole="tablist">
+    <View style={{ flexDirection: 'row', gap: wide ? 22 : compact ? 14 : 18 }} accessibilityRole="tablist" accessibilityLabel="Balance view">
       {tabs.map((t) => (
-        <Pressable key={t.lens} onPress={() => setLens(t.lens)} {...arrowProps(tabs.map((item) => item.lens), lens, setLens)} accessibilityRole="tab" aria-selected={lens === t.lens} style={({ pressed }) => ({ minHeight: 44, justifyContent: 'center', opacity: pressed ? 0.72 : 1 })}>
+        <Pressable key={t.lens} onPress={() => setLens(t.lens)} {...choiceKeys(lens === t.lens)} accessibilityRole="tab" aria-selected={lens === t.lens} style={({ pressed }) => ({ minHeight: 44, justifyContent: 'center', opacity: pressed ? 0.72 : 1 })}>
           <Txt v="body" c={lens === t.lens ? 'ink' : 'ink3'} style={{ fontFamily: 'Manrope_600SemiBold' }} maxFontSizeMultiplier={compact ? 1.2 : 1.4} numberOfLines={1}>{t.label}</Txt>
         </Pressable>
       ))}
@@ -143,7 +143,7 @@ function HomeView({ model, range, setRange, canSignIn }: { model: HomeModel; ran
   const { set } = usePrefs();
   const demo = model.status === 'ready' && model.source === 'demo';
   const shell = (children: React.ReactNode) => (
-    <PinnedScreen nav={(compact) => <LensTabs lens={lens} setLens={setLens} wide={wide} compact={compact} />}
+    <PinnedScreen title="Home" nav={(compact) => <LensTabs lens={lens} setLens={setLens} wide={wide} compact={compact} />}
       buttons={(compact) => <BarButtons demo={demo} onDemo={canSignIn ? () => set('demo', false) : undefined} compact={compact} />}>
       {children}
     </PinnedScreen>
@@ -168,7 +168,7 @@ function HomeView({ model, range, setRange, canSignIn }: { model: HomeModel; ran
 function Ready({ model, range, setRange, lens, shell, wide }: { model: Extract<HomeModel, { status: 'ready' }>; range: Range; setRange: (r: Range) => void; lens: Lens; shell: (children: React.ReactNode) => React.ReactNode; wide: boolean }) {
   const { c } = useTheme();
   const { width } = useWindowDimensions();
-  const { mask, money } = useMoney();
+  const { mask, money, hidden } = useMoney();
   const movers = useMovers();
   const { seenTips, seeTip } = usePrefs();
   // A drag previews a date; letting go (or a tap) keeps it, by time, until "Back to today".
@@ -217,11 +217,13 @@ function Ready({ model, range, setRange, lens, shell, wide }: { model: Extract<H
   const whole = (shown < 0 ? '−' : '') + formatMoney(abs - (abs % 100), currency);
   const cents = '.' + (abs % 100).toString().padStart(2, '0');
 
+  const chartName = chartFollowsLens && lens === 'cash' ? 'Cash' : 'Net worth';
+  const displayName = scrub !== null ? chartName : tabs.find(t => t.lens === lens)!.label;
   const heroBlock = (
     <View>
       {model.source === 'demo' && <Txt v="body" c="ink2" style={{ marginBottom: 8 }} maxFontSizeMultiplier={1.4}>Net worth, cash flow and what needs you, on every device.</Txt>}
       {model.available ? (
-        <FitLine>
+        <FitLine heading={`${displayName}, ${hidden ? 'amount hidden' : whole + cents}`}>
           {(k) => (
             <>
               <Odometer text={mask(whole)} style={{ ...scaleType(hero, k), color: c.ink, fontVariant: ['tabular-nums'] }} fast={scrub !== null} />
@@ -265,9 +267,9 @@ function Ready({ model, range, setRange, lens, shell, wide }: { model: Extract<H
   );
 
   const rangePills = (
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: wide ? 'flex-end' : 'space-between', gap: 4 }} accessibilityRole="tablist">
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: wide ? 'flex-end' : 'space-between', gap: 4 }} accessibilityRole="tablist" accessibilityLabel="History range">
       {ranges.map((r) => (
-        <Pressable key={r} onPress={() => { setRange(r); unpin(); }} {...arrowProps(ranges, range, (next) => { setRange(next); unpin(); })} accessibilityRole="tab" aria-selected={range === r} style={({ pressed }) => ({ minWidth: 44, minHeight: 44, paddingHorizontal: 8, borderRadius: 999, alignItems: 'center', justifyContent: 'center', backgroundColor: range === r ? c.s2 : 'transparent', opacity: pressed ? 0.72 : 1 })}>
+        <Pressable key={r} onPress={() => { setRange(r); unpin(); }} {...choiceKeys(range === r)} accessibilityRole="tab" aria-selected={range === r} style={({ pressed }) => ({ minWidth: 44, minHeight: 44, paddingHorizontal: 8, borderRadius: 999, alignItems: 'center', justifyContent: 'center', backgroundColor: range === r ? c.s2 : 'transparent', opacity: pressed ? 0.72 : 1 })}>
           <Txt v="small" c={range === r ? 'ink' : 'ink3'} style={{ fontFamily: 'Manrope_700Bold' }} maxFontSizeMultiplier={1.4}>{r}</Txt>
         </Pressable>
       ))}
@@ -279,6 +281,7 @@ function Ready({ model, range, setRange, lens, shell, wide }: { model: Extract<H
   const chart = showChart ? (
     <View style={{ marginHorizontal: wide ? 0 : -20 }}>
       <ScrubChart values={values} times={model.source === 'cloud' ? points.map((p) => p.t) : undefined} height={chartHeight} up={up} drawKey={range + (chartFollowsLens ? lens : 'net')} pinned={pinned}
+        label={`${chartName} over time`} valueLabel={value => hidden ? 'amount hidden' : money(value, { cents: true })}
         labels={{ times: points.map((p) => p.t), at: (i) => pointLabel(points[i].t, range, model.now), tick: (t) => tickLabel(t, range) }}
         onPreview={(i) => { setPreview(i); if (i !== null && coach) seeTip(COACH); }}
         onPin={(i) => { setPreview(null); setPinnedAt(i >= points.length - 1 ? null : points[i].t); if (coach) seeTip(COACH); }} />
@@ -304,7 +307,7 @@ function Ready({ model, range, setRange, lens, shell, wide }: { model: Extract<H
 
   const panelOpen = usePanelOpen();
   // Dragging the chart re-renders this screen on every move. These sections don't follow the finger.
-  const teaser = useMemo(() => <MonthTeaser month={model.month} flow={model.flow} />, [model.month, model.flow]);
+  const teaser = useMemo(() => <MonthTeaser month={model.month} flow={model.flow} missing={model.monthMissing} />, [model.month, model.flow, model.monthMissing]);
   const cloudTeasers = model.source === 'cloud' && !model.empty;
   const moneyMap = useMemo(() => (cloudTeasers ? <MoneyMapTeaser /> : null), [cloudTeasers]);
   const earnings = useMemo(() => (cloudTeasers ? <EarningsTeaser style={wide ? undefined : { marginTop: 12 }} /> : null), [cloudTeasers, wide]);

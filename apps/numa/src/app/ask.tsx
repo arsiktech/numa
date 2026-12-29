@@ -15,11 +15,13 @@ import { looksLikeSeveral, parse, type Draft } from '@/ask/parse';
 import { proposalToDraft } from '@/ask/proposal';
 import { useCloudAskSource, useDemoAskSource, type AskSource } from '@/ask/useAskSource';
 import type { AskReply, AskTurn } from '@/cloud/api';
+import { Screen } from '@/ui/Screen';
 import { useSession } from '@/cloud/session';
 import { AISharingActions, AISharingPanel } from '@/privacy/AISharingPanel';
 import { useTheme } from '@/theme/theme';
 import { useMoney } from '@/ui/money';
 import { PanelFrame } from '@/ui/Panel';
+import { PortfolioStatus } from '@/ui/PortfolioStatus';
 import { Txt } from '@/ui/Txt';
 
 type ConsentDecision = { question: string; status: 'open' | 'approving' | 'closed' };
@@ -35,7 +37,11 @@ export default function AskScreen() {
   const session = useSession();
   return session.kind === 'signedIn' ? <CloudAsk /> : <DemoAsk />;
 }
-function CloudAsk() { const source = useCloudAskSource(); return <AskView key={source.status === 'ready' ? source.contextKey : 'loading'} source={source} />; }
+function CloudAsk() {
+  const source = useCloudAskSource();
+  if (source.status === 'error' || source.status === 'needsSpace') return <Screen><PortfolioStatus /></Screen>;
+  return <AskView key={source.status === 'ready' ? source.contextKey : 'loading'} source={source} />;
+}
 function DemoAsk() { return <AskView source={useDemoAskSource()} />; }
 
 const FAILED: Record<Exclude<AskReply['status'], 'ok'>, string> = {

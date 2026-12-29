@@ -16,7 +16,7 @@ const dark = {
 const light: typeof dark = {
   bg: '#FFFFFF', s1: '#F5F5F3', s2: '#ECECE9', line: '#D9D9D5', line2: '#D9D9D5', stroke: '#767676',
   ink: '#0B0B0C', ink2: '#55575C', ink3: '#61646A',
-  up: '#0B7A4B', upInk: '#0B7A4B', down: '#D23A2D', downDeep: '#B32F24', onDown: '#FFFFFF', warn: '#8A5200',
+  up: '#0B7A4B', upInk: '#0B7A4B', down: '#CB372A', downDeep: '#B32F24', onDown: '#FFFFFF', warn: '#8A5200',
   upBg: 'rgba(11,138,85,0.10)', netBg: '#E3F4EC',
   glass: 'rgba(255,255,255,0.82)', glassBorder: 'rgba(0,0,0,0.07)',
   plus: '#0B0B0C', plusInk: '#FFFFFF', shadow: 'rgba(0,0,0,0.12)',

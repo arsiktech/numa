@@ -5,6 +5,7 @@ import type { DebtEvent, Party } from '@/data/moneyMap';
 import { accrual, interestAddable, interestAddProblem, parseAmount, roundDecimals, splitProblem } from '@/domain/loanTerms';
 import { useTheme } from '@/theme/theme';
 import { Field, Seg } from '@/ui/form';
+import { useMoney } from '@/ui/money';
 import { amountText } from '@/ui/PositionRow';
 import { Txt } from '@/ui/Txt';
 import { calendarToday, inCurrency, pastDate, termEventOf, termsOf } from './termsHelpers';
@@ -24,6 +25,7 @@ const WITHIN_HALF_A_CENT = 0.005;
 /** A payment, more borrowed or lent, interest added to the loan, or a note, on one of this party's debts. */
 export function PaymentForm({ party, events, now, onSave, onCancel }: { party: Party; events: DebtEvent[]; now: number; onSave: (e: NewEvent) => Promise<unknown> | void; onCancel: () => void }) {
   const { c } = useTheme();
+  const { hidden, mask } = useMoney();
   const records = party.records.filter((r) => r.unit);
   const byYou = party.owed === 'byYou';
   const [subject, setSubject] = useState(records[0]?.subject ?? '');
@@ -79,7 +81,7 @@ export function PaymentForm({ party, events, now, onSave, onCancel }: { party: P
   const addIssue = adding && Number.isFinite(qty) && qty > 0 ? interestAddProblem(loanTerms!, history, qty, at!, today) : null;
   const tooMuchInterest = addIssue !== null;
   const addIssueText = addIssue !== null && addable !== null && qty > addable + WITHIN_HALF_A_CENT
-    ? `That is more than the interest ${dated ? 'that can be added on that date' : 'owed so far'}, ${unitText(addable, unit)}.`
+    ? `That is more than the interest ${dated ? 'that can be added on that date' : 'owed so far'}, ${mask(unitText(addable, unit))}.`
     : addIssue;
   const ok = !!record && at !== null && (isNote ? note.trim() !== '' : Number.isFinite(qty) && qty > 0) && !splitIssue && partsReadable && !tooMuchInterest;
 
@@ -108,15 +110,15 @@ export function PaymentForm({ party, events, now, onSave, onCancel }: { party: P
   return (
     <View style={{ marginTop: 14, padding: 16, borderRadius: 18, backgroundColor: c.s1, gap: 12 }}>
       <Txt v="cardTitle">{byYou ? 'Record a payment' : 'Record money back'}</Txt>
-      {records.length > 1 && <Seg label="Which debt" options={records.map((r) => [r.subject, r.amount] as [string, string])} value={subject} onChange={setSubject} />}
+      {records.length > 1 && <Seg label="Which debt" options={records.map((r, i) => [r.subject, hidden ? `${i + 1}. ${r.name}` : r.amount] as [string, string])} value={subject} onChange={setSubject} />}
       <Seg label="What happened" options={kinds} value={kind} onChange={setKindChoice} />
       {interest?.status === 'unsupported-history' && byYou && <Txt v="small" c="warn">Interest cannot be worked out. {interest.reason}</Txt>}
       {disagrees && byYou && <Txt v="small" c="warn">The history and the balance of this debt disagree, so interest can’t be added to it yet. Add the missing payments to the history first.</Txt>}
-      {kind === 'capitalized' && <Txt v="small" c="ink3">Unpaid interest becomes part of the amount owed, and counts as interest settled. {dated ? 'Interest that can be added on that date' : 'Interest owed so far'}: {addable === null ? '—' : unitText(addable, unit)}.</Txt>}
+      {kind === 'capitalized' && <Txt v="small" c="ink3">Unpaid interest becomes part of the amount owed, and counts as interest settled. {dated ? 'Interest that can be added on that date' : 'Interest owed so far'}: {addable === null ? '—' : mask(unitText(addable, unit))}.</Txt>}
       {!isNote && <Field label={amountLabel} numeric value={amount} onChangeText={setAmount} />}
       {kind === 'capitalized' && addable !== null && addable > WITHIN_HALF_A_CENT && amount.trim() === '' && (
         <Pressable onPress={() => setAmount(String(addable))} accessibilityRole="button" style={{ minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' }}>
-          <Txt v="body" style={{ fontFamily: 'Manrope_700Bold' }}>Use {unitText(addable, unit)}</Txt>
+          <Txt v="body" style={{ fontFamily: 'Manrope_700Bold' }}>Use {mask(unitText(addable, unit))}</Txt>
         </Pressable>
       )}
       {addIssueText !== null && <Txt v="small" c="warn" accessibilityRole="alert">{addIssueText}</Txt>}
@@ -134,7 +136,7 @@ export function PaymentForm({ party, events, now, onSave, onCancel }: { party: P
             <Field label="Interest" numeric value={interestText} onChangeText={setInterestText} />
             <Field label="Fees" numeric value={feesText} onChangeText={setFeesText} />
           </View>
-          <Field label={`Principal (empty: the rest, ${Number.isFinite(principalPart) ? unitText(Math.max(0, principalPart), unit) : '—'})`} numeric value={principalText} onChangeText={setPrincipalText} />
+          <Field label={`Principal (empty: the rest, ${Number.isFinite(principalPart) ? mask(unitText(Math.max(0, principalPart), unit)) : '—'})`} numeric value={principalText} onChangeText={setPrincipalText} />
           {splitIssue ? <Txt v="small" c="warn" accessibilityRole="alert">{splitIssue}</Txt> : <Txt v="small" c="ink3">Only the principal lowers what you owe. Interest and fees are kept in the history.</Txt>}
         </View>
       )}

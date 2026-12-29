@@ -18,7 +18,7 @@ import { usePrefs, type ThemeChoice } from '@/state/prefs';
 import { useTheme } from '@/theme/theme';
 import { ProBadge } from '@/ui/ProBadge';
 import { ClosePanels, PanelFrame, usePanel } from '@/ui/Panel';
-import { arrowProps } from '@/ui/keys';
+import { choiceKeys } from '@/ui/keys';
 import { Txt } from '@/ui/Txt';
 import { LegalLinks } from '@/ui/LegalLinks';
 
@@ -50,9 +50,9 @@ export default function Settings() {
 
         <Section title="APPEARANCE" />
         <Row title="Theme" detail="Auto follows your device.">
-          <View style={{ flexDirection: 'row', gap: 2, padding: 3, borderRadius: 999, backgroundColor: c.s1 }} accessibilityRole="radiogroup">
+          <View style={{ flexDirection: 'row', gap: 2, padding: 3, borderRadius: 999, backgroundColor: c.s1 }} accessibilityRole="radiogroup" accessibilityLabel="Theme">
             {themes.map((t) => (
-              <Pressable key={t.id} onPress={() => setChoice(t.id)} {...arrowProps(themes.map((item) => item.id), choice, setChoice)} accessibilityRole="radio" aria-checked={choice === t.id} style={({ pressed }) => ({ minWidth: 44, minHeight: 44, paddingHorizontal: 12, borderRadius: 999, alignItems: 'center', justifyContent: 'center', backgroundColor: choice === t.id ? c.s2 : 'transparent', opacity: pressed ? 0.72 : 1 })}>
+              <Pressable key={t.id} onPress={() => setChoice(t.id)} {...choiceKeys(choice === t.id)} accessibilityRole="radio" aria-checked={choice === t.id} style={({ pressed }) => ({ minWidth: 44, minHeight: 44, paddingHorizontal: 12, borderRadius: 999, alignItems: 'center', justifyContent: 'center', backgroundColor: choice === t.id ? c.s2 : 'transparent', opacity: pressed ? 0.72 : 1 })}>
                 <Txt v="small" c={choice === t.id ? 'ink' : 'ink3'} style={{ fontFamily: 'Manrope_700Bold' }}>{t.label}</Txt>
               </Pressable>
             ))}

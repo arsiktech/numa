@@ -15,6 +15,7 @@ export type HomeData = {
   /** Saved net-worth points, oldest first, with the split each snapshot recorded. */
   history: Point[];
   month: MonthFlow;
+  monthMissing: number;
   attention: Attention[];
   empty: boolean;
 };
@@ -164,6 +165,7 @@ export function fromSnapshot(s: CloudSnapshot, fx: FxRate | null, now: Date): Ho
     unconverted,
     history,
     month,
+    monthMissing: monthUnconverted.length,
     attention,
     empty: s.holdings.length === 0 && !(s.wallets ?? []).length && s.liabilities.length === 0 && s.assets.every((a) => a.balance === 0) && s.transactions.length === 0 && s.oldestTransactionAt == null,
   };

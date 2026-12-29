@@ -4,6 +4,7 @@ import { ActivityIndicator, Pressable, View } from 'react-native';
 import type { CloudCategory, CloudTransaction } from '@/cloud/api';
 import { longDay } from '@/domain/freshness';
 import { useTheme } from '@/theme/theme';
+import { choiceKeys } from '@/ui/keys';
 import { Field, Seg } from '@/ui/form';
 import { Txt } from '@/ui/Txt';
 import { changeKind, editAmount, editDate, matchesEdit } from './txDraft';
@@ -26,6 +27,7 @@ export function TransactionEditor({ original, now, categories, busy, onSave, onC
   const occurredAt = editDate(day, original.occurredAt, now);
   const fields = { ...form, amountCents: editAmount(amount) ?? 0, occurredAt: occurredAt ?? original.occurredAt };
   const choices = categories.filter(x => x.kind === form.kind);
+  const entry = choices.some(c => c.id === form.categoryId) ? form.categoryId : null;
   const problems = txProblems(fields);
   if (occurredAt === null) problems.push('Enter a date like 3 Oct 2026.');
   if (form.categoryId && form.categoryId !== original.categoryId && !choices.some(x => x.id === form.categoryId)) {
@@ -46,6 +48,7 @@ export function TransactionEditor({ original, now, categories, busy, onSave, onC
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }} accessibilityRole="radiogroup" accessibilityLabel="Category">
           {[{ id: null, name: 'None' }, ...choices].map(x => (
             <Pressable key={x.id ?? 'none'} disabled={busy} onPress={() => setForm(f => ({ ...f, categoryId: x.id }))}
+              {...(busy ? {} : choiceKeys(x.id === entry))}
               accessibilityRole="radio" aria-checked={form.categoryId === x.id}
               style={({ pressed }) => ({
                 minHeight: 44, maxWidth: '100%', paddingHorizontal: 12, borderRadius: 999, justifyContent: 'center',

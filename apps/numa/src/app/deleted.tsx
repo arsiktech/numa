@@ -10,6 +10,7 @@ import { RecordHistory } from '@/history/RecordHistory';
 import { historyWhen, recordTypeLabel } from '@/history/describe';
 import { useTheme } from '@/theme/theme';
 import { Screen } from '@/ui/Screen';
+import { PortfolioStatus } from '@/ui/PortfolioStatus';
 import { Txt } from '@/ui/Txt';
 
 export default function DeletedRoute() {
@@ -22,7 +23,7 @@ function Deleted() {
   return (
     <Screen>
       <Txt v="title" accessibilityRole="header" style={{ marginTop: 8 }}>Deleted</Txt>
-      {data.status === 'ready' ? <DeletedList portfolioId={data.portfolioId} /> : <View style={{ marginTop: 40, alignItems: 'center' }}><ActivityIndicator accessibilityLabel="Loading" /></View>}
+      {data.status === 'ready' ? <DeletedList portfolioId={data.portfolioId} /> : <PortfolioStatus />}
     </Screen>
   );
 }

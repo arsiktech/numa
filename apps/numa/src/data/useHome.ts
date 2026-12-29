@@ -45,6 +45,7 @@ export type HomeModel =
       live: boolean;
       month: string;
       flow: FlowSummary;
+      monthMissing: number;
       attention: Attention[];
       empty: boolean;
       items: Item[];
@@ -68,7 +69,7 @@ export function useDemoHome(range: Range): HomeModel {
   return {
     status: 'ready', source: 'demo', scope: 'demo', now: demoNow.getTime(), currency: 'EUR', fx: null, summary, pledged: { cents: Math.min(summary.oweCents, pledgedCents), partial: false }, invested: null, available: true, items, movementBasis: { kind: 'demo' },
     points: [...points.slice(0, -1), { t: demoNow.getTime(), cents: netCents }], hasHistory: true, live: true,
-    month: 'October', flow: summarizeFlow(demoOctober), attention: pickAttention(visibleAttention(demoAttention, dismissed, demoNow.getTime())), empty: false,
+    month: 'October', monthMissing: 0, flow: summarizeFlow(demoOctober), attention: pickAttention(visibleAttention(demoAttention, dismissed, demoNow.getTime())), empty: false,
   };
 }
 
@@ -131,6 +132,6 @@ export function useCloudHome(range: Range): HomeModel {
     available: data.unconverted.length === 0 && [summary.netCents, summary.ownCents, summary.oweCents, summary.liquidCents, summary.liquidAfterDebtsCents, summary.cashCents, ...points.map((p) => p.cents)].every(Number.isSafeInteger),
     items, movementBasis: dense && history && range !== 'ALL' ? { kind: 'history', range, pieces, history } : { kind: today ? 'quotes' : 'saved' },
     points, hasHistory, live: priced.length > 0,
-    month: data.month.month, flow: summarizeFlow(data.month), attention: pickAttention(visibleAttention(data.attention, dismissed, now)), empty: data.empty,
+    month: data.month.month, monthMissing: data.monthMissing, flow: summarizeFlow(data.month), attention: pickAttention(visibleAttention(data.attention, dismissed, now)), empty: data.empty,
   };
 }

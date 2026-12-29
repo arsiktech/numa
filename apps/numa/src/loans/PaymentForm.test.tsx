@@ -6,6 +6,9 @@ import type { DebtEvent, Party } from '@/data/moneyMap';
 import { PaymentForm, type NewEvent } from './PaymentForm';
 import { simulateZone } from './testZone';
 
+let mockHideAmounts = false;
+jest.mock('@/state/prefs', () => ({ usePrefs: () => ({ hideAmounts: mockHideAmounts }) }));
+
 let mockCounter = 0;
 jest.mock('@/data/cloud', () => ({ newMutationId: (prefix: string) => `${prefix}:${++mockCounter}` }));
 jest.mock('@/theme/theme', () => ({ useTheme: () => ({ c: { bg: '#000', ink: '#fff', ink2: '#aaa', ink3: '#777', s1: '#111', s2: '#222', line2: '#444', down: '#f55', warn: '#fa0' } }) }));
@@ -306,4 +309,16 @@ describe('a phone whose date is ahead of UTC', () => {
     await pressSave();
     expect(sentBy(onSave, 0).occurredAt).toBe(day(2026, 10, 25));
   });
+});
+
+it('keeps debts distinguishable without displaying balances in privacy mode', () => {
+  const group = party(liability());
+  group.records.push({ ...group.records[0], subject: 'liability:l2', name: 'Tuition', amount: '€2,347' });
+  mockHideAmounts = true;
+  try {
+    render(group, jest.fn());
+    expect(text()).not.toMatch(/€[0-9]/);
+    expect(text()).toContain('Loan from Sam');
+    expect(text()).toContain('Tuition');
+  } finally { mockHideAmounts = false; }
 });

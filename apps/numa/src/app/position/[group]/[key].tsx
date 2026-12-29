@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { ActivityIndicator, Pressable, View, useWindowDimensions } from 'react-native';
+import { Pressable, View, useWindowDimensions } from 'react-native';
 
 import { useSession } from '@/cloud/session';
 import { groupNames, type GroupId } from '@/data/items';
@@ -14,6 +14,7 @@ import { PositionRow, quantityText } from '@/ui/PositionRow';
 import { PriceChart } from '@/ui/PriceChart';
 import { Screen } from '@/ui/Screen';
 import { Treemap } from '@/ui/Treemap';
+import { PortfolioStatus } from '@/ui/PortfolioStatus';
 import { Txt } from '@/ui/Txt';
 
 const TAGS: Record<NonNullable<Place['tag']>, string> = { pledged: 'Pledged', lent: 'Lent out', locked: 'Locked', pool: 'In a pool' };
@@ -30,7 +31,7 @@ function Demo({ group, id }: { group: GroupId; id: string }) { return <Body sour
 
 function Body({ source, group, id }: { source: ItemsSource; group: GroupId; id: string }) {
   if (source.status !== 'ready') {
-    return <Screen><View style={{ marginTop: 60, alignItems: 'center' }}>{source.status === 'error' ? <Txt v="body" c="ink2">{source.message}</Txt> : <ActivityIndicator accessibilityLabel="Loading" />}</View></Screen>;
+    return <Screen><PortfolioStatus /></Screen>;
   }
   // What you owe opens by what is owed (USDC, EUR…); a single debt still opens by its record.
   const positions = positionsOf(source.items, group);
@@ -67,7 +68,7 @@ function Detail({ position, demo, now }: { position: Position; demo: boolean; no
       <Txt v="label" c="ink3" style={{ marginTop: 24 }} accessibilityRole="header">WHERE IT IS</Txt>
       {/* The split as one bar: each place's width is its share. */}
       {known.length > 1 && total > 0 && (
-        <View style={{ flexDirection: 'row', gap: 2, height: 14, borderRadius: 7, overflow: 'hidden', marginTop: 10 }} accessibilityLabel={known.map((p) => `${p.where} ${Math.round(((p.valueCents ?? 0) / total) * 100)} percent`).join(', ')}>
+        <View style={{ flexDirection: 'row', gap: 2, height: 14, borderRadius: 7, overflow: 'hidden', marginTop: 10 }} accessible accessibilityRole="image" accessibilityLabel={known.map((p) => `${p.where} ${Math.round(((p.valueCents ?? 0) / total) * 100)} percent`).join(', ')}>
           {known.map((p, i) => <View key={p.itemId + i} style={{ flexGrow: p.valueCents ?? 0, flexBasis: 0, backgroundColor: color, opacity: Math.max(0.4, 1 - i * 0.2) }} />)}
         </View>
       )}

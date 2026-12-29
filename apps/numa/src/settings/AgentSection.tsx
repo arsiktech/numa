@@ -7,6 +7,7 @@ import { cloud, type AgentAccess, type CloudAgent } from '@/cloud/api';
 import { useCloudData } from '@/data/cloud';
 import { ago } from '@/domain/freshness';
 import { useTheme } from '@/theme/theme';
+import { choiceKeys } from '@/ui/keys';
 import { Field } from '@/ui/form';
 import { useToast } from '@/ui/Toast';
 import { Txt } from '@/ui/Txt';
@@ -109,9 +110,9 @@ export function AgentSection() {
           <Field label="Agent name" value={name} onChangeText={setName} />
           <View style={{ gap: 6 }}>
             <Txt v="small" c="ink3">What it can do</Txt>
-            <View style={{ flexDirection: 'row', gap: 6 }} accessibilityRole="radiogroup">
+            <View style={{ flexDirection: 'row', gap: 6 }} accessibilityRole="radiogroup" accessibilityLabel="Agent access">
               {(['full', 'read'] as const).map((k) => (
-                <Pressable key={k} onPress={() => setAccess(k)} accessibilityRole="radio" aria-checked={access === k}
+                <Pressable key={k} onPress={() => setAccess(k)} {...choiceKeys(access === k, 'explicit')} accessibilityRole="radio" aria-checked={access === k}
                   style={{ minHeight: 40, paddingHorizontal: 14, borderRadius: 999, justifyContent: 'center', backgroundColor: access === k ? c.ink : 'transparent', borderWidth: 1, borderColor: access === k ? c.ink : c.line2 }}>
                   <Txt v="body" style={{ fontFamily: 'Manrope_600SemiBold', color: access === k ? c.bg : c.ink }}>{k === 'full' ? 'Read and change' : 'Read only'}</Txt>
                 </Pressable>

@@ -1,5 +1,5 @@
 import type { CloudTransaction } from '@/cloud/api';
-import { monthCalendar, versusAverage } from './calendar';
+import { calendarTarget, monthCalendar, versusAverage } from './calendar';
 
 const fx = { usdPerEur: 1.25, asOf: '2026-09-30' };
 const at = (day: number, h = 12) => new Date(2026, 8, day, h).getTime();
@@ -32,4 +32,16 @@ describe('spending calendar', () => {
     expect(versusAverage({ ...cal.days[2], spentCents: 1_000 }, 4_000)).toBe('75% under your daily average');
     expect(versusAverage(cal.days[5], 4_000)).toBeNull();
   });
+});
+
+it('moves by day or week without jumping out of a short month or swallowing Tab', () => {
+  expect(calendarTarget(28, 29, 'ArrowLeft')).toBe(27);
+  expect(calendarTarget(29, 29, 'ArrowRight')).toBe(29);
+  expect(calendarTarget(8, 29, 'ArrowUp')).toBe(1);
+  expect(calendarTarget(7, 29, 'ArrowUp')).toBe(7);
+  expect(calendarTarget(22, 29, 'ArrowDown')).toBe(29);
+  expect(calendarTarget(23, 29, 'ArrowDown')).toBe(23);
+  expect(calendarTarget(10, 29, 'Home')).toBe(1);
+  expect(calendarTarget(10, 29, 'End')).toBe(29);
+  expect(calendarTarget(10, 29, 'Tab')).toBeNull();
 });

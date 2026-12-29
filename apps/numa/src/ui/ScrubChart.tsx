@@ -30,6 +30,8 @@ type Props = {
   labels?: { times: number[]; at: (index: number) => string; tick: (t: number) => string };
   /** What a screen reader calls the chart; the hint already says how to move the date. */
   label?: string;
+  /** Already formatted and masked by the screen that owns the data. */
+  valueLabel: (value: number) => string;
 };
 
 /**
@@ -70,7 +72,7 @@ const keyboardFocus = (target: unknown) => {
  * While a point is picked the line after it fades, the date floats above it, and the axes appear:
  * change from the start on the right, time along the bottom. At rest the line stands alone.
  */
-export function ScrubChart({ values, times, height, up, drawKey, pinned, onPreview, onPin, labels, label = 'Net worth over time' }: Props) {
+export function ScrubChart({ values, times, height, up, drawKey, pinned, onPreview, onPin, labels, valueLabel, label = 'Net worth over time' }: Props) {
   const clipId = useId().replace(/[^a-zA-Z0-9]/g, '');
   const { c } = useTheme();
   const reduce = useReducedMotion();
@@ -79,6 +81,8 @@ export function ScrubChart({ values, times, height, up, drawKey, pinned, onPrevi
   const [focused, setFocused] = useState(false);
   const scrub = preview ?? (pinned !== null && pinned < values.length ? pinned : null);
   const n = values.length;
+  const current = scrub ?? n - 1;
+  const readout = current >= 0 && current < n ? [labels?.at(current), valueLabel(values[current])].filter(Boolean).join(', ') : undefined;
   const color = up ? c.up : c.down;
 
   const geo = useMemo(() => {
@@ -139,7 +143,9 @@ export function ScrubChart({ values, times, height, up, drawKey, pinned, onPrevi
 
   return (
     <GestureDetector gesture={gesture}>
-      <View testID="scrub-chart" style={{ height, borderRadius: 10, ...(focused ? { borderWidth: 2, borderColor: c.ink } : {}) }} onLayout={(e) => setWidth(e.nativeEvent.layout.width)} accessibilityRole="adjustable" accessibilityLabel={label} accessibilityHint="Left and right move the date" accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]} onAccessibilityAction={(event) => step(event.nativeEvent.actionName === 'increment' ? 1 : -1)}
+      <View testID="scrub-chart" style={{ height, borderRadius: 10, ...(focused ? { borderWidth: 2, borderColor: c.ink } : {}) }} onLayout={(e) => setWidth(e.nativeEvent.layout.width)} accessibilityRole="adjustable" accessibilityLabel={label}
+        aria-valuemin={1} aria-valuemax={Math.max(1, n)} aria-valuenow={Math.max(1, current + 1)} aria-valuetext={readout}
+        accessibilityHint="Left and right move the date" accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]} onAccessibilityAction={(event) => step(event.nativeEvent.actionName === 'increment' ? 1 : -1)}
         {...(Platform.OS === 'web' ? { tabIndex: 0, onFocus: (event: { target?: unknown }) => setFocused(keyboardFocus(event.target)), onBlur: () => setFocused(false), onKeyDown: (event: { key?: string; nativeEvent?: { key?: string }; preventDefault?: () => void }) => { const key = event.key ?? event.nativeEvent?.key; if (key !== 'ArrowLeft' && key !== 'ArrowRight') return; event.preventDefault?.(); setFocused(true); step(key === 'ArrowRight' ? 1 : -1); } } : {})}>
         {geo && (
           <Svg width={width} height={height}>

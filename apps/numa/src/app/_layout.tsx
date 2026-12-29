@@ -89,6 +89,7 @@ function Root() {
         <Stack.Screen name="tx/[id]" options={panel} />
         <Stack.Screen name="import" options={panel} />
         <Stack.Screen name="password" options={panel} />
+        <Stack.Screen name="deleted" options={panel} />
         <Stack.Screen name="delete-account" options={panel} />
       </Stack.Protected>
       <Stack.Protected guard={!inside}>

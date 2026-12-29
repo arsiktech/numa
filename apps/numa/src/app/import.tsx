@@ -15,8 +15,10 @@ import { dayKeyOf, isWealthLog, linesOf, readWealthLog, todayFromLatest, type Lo
 import type { CloudWealthSnapshot } from '@/cloud/api';
 import { shortDay } from '@/domain/freshness';
 import { useTheme } from '@/theme/theme';
+import { choiceKeys } from '@/ui/keys';
 import { Screen } from '@/ui/Screen';
 import { useToast } from '@/ui/Toast';
+import { PortfolioStatus } from '@/ui/PortfolioStatus';
 import { Txt } from '@/ui/Txt';
 
 const KIND_WORDS = { transactions: 'transactions', balances: 'accounts and debts', holdings: 'holdings' } as const;
@@ -75,7 +77,7 @@ function Importer() {
   const span = useMemo(() => (reading ? transactionSpan(previewImport(table, { ...reading, existingTx: [] }).rows) : null), [reading, table]);
   const saved = useLedgerOutline(cloud.status === 'ready' ? cloud.portfolioId : null, span);
   const preview = useMemo(() => (reading && saved ? previewImport(table, { ...reading, existingTx: saved }) : null), [reading, table, saved]);
-  if (cloud.status !== 'ready') return <Screen><ActivityIndicator style={{ marginTop: 60 }} accessibilityLabel="Loading" /></Screen>;
+  if (cloud.status !== 'ready') return <Screen><PortfolioStatus /></Screen>;
 
   const fresh = () => { setResult(null); setUndone(false); };
   /** Opens the first tab Numa understands: a wealth log, or a table whose columns it recognises. */
@@ -101,6 +103,8 @@ function Importer() {
   function startOver() { setLoaded(null); setText(''); fresh(); }
 
   const ready = preview?.rows.filter((r) => r.draft && !r.problem && !r.duplicate) ?? [];
+  const single = ready.length === 1 ? ready[0].draft : null;
+  const singleKind = single?.type === 'asset' && single.assetKind === 'cash' ? 'account' : single?.type;
   const dupes = preview?.rows.filter((r) => r.duplicate).length ?? 0;
   const bad = preview?.rows.filter((r) => !r.draft || r.problem) ?? [];
 
@@ -197,10 +201,10 @@ function Importer() {
             </Pressable>
           </View>
           {loaded.tabs.length > 1 && (
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }} accessibilityRole="tablist">
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }} accessibilityRole="tablist" accessibilityLabel="Worksheet">
               {loaded.tabs.map((t, i) => (
-                <Pressable key={`${t.name}-${i}`} onPress={() => showTab(i)} accessibilityRole="tab" aria-selected={i === loaded.tab}
-                  style={{ minHeight: 36, paddingHorizontal: 14, borderRadius: 999, justifyContent: 'center', backgroundColor: i === loaded.tab ? c.ink : c.s2 }}>
+                <Pressable key={`${t.name}-${i}`} onPress={() => showTab(i)} {...choiceKeys(i === loaded.tab, 'explicit')} accessibilityRole="tab" aria-selected={i === loaded.tab}
+                  style={{ minHeight: 44, paddingHorizontal: 14, borderRadius: 999, justifyContent: 'center', backgroundColor: i === loaded.tab ? c.ink : c.s2 }}>
                   <Txt v="small" c={i === loaded.tab ? 'bg' : 'ink2'} style={{ fontFamily: 'Manrope_700Bold' }}>{t.name}</Txt>
                 </Pressable>
               ))}
@@ -221,7 +225,7 @@ function Importer() {
 
       {preview?.kind && (
         <View style={{ marginTop: 18 }}>
-          <Txt v="section">{ready.length} {KIND_WORDS[preview.kind]} ready</Txt>
+          <Txt v="section" accessibilityLiveRegion="polite">{ready.length} {singleKind ?? KIND_WORDS[preview.kind]} ready</Txt>
           <Txt v="body" c="ink2" style={{ marginTop: 2 }}>
             {[dupes ? `${dupes} already in Numa, skipped` : '', bad.length ? `${bad.length} can’t be read` : ''].filter(Boolean).join(' · ') || 'Everything reads cleanly.'}
           </Txt>
