@@ -721,6 +721,12 @@ describe('Indexable public HTML without JavaScript', () => {
 
       expect(h1.length).toBeGreaterThan(0);
       expect(h1).not.toMatch(/opening numa pro/i);
+      if (page.route === '/') {
+        // The startup shell stays visible until the app boots. Keep its copy from
+        // matching strings the signed-in journeys wait for, such as "Your money,".
+        expect(html).not.toMatch(/Your money,/);
+        expect(html).not.toMatch(/What you own/i);
+      }
       if (page.route === '/free-tools/net-worth-calculator/') {
         expect(h1).toMatch(/net worth calculator/i);
         expect(stripTags(html)).toMatch(/numa pro/i);
