@@ -611,3 +611,130 @@ describe('Existing public page links to new SEO pages', () => {
     expect(pricing).toContain('href="/free-tools/net-worth-calculator/"');
   });
 });
+
+const DIST_DIR = path.join(APP_DIR, 'dist');
+
+type PublicHtmlPage = {
+  route: string;
+  sourceFile: string;
+  distFile: string;
+  canonical: string;
+};
+
+const INDEXABLE_PAGES: PublicHtmlPage[] = [
+  {
+    route: '/',
+    sourceFile: path.join(PUBLIC_DIR, 'index.html'),
+    distFile: path.join(DIST_DIR, 'index.html'),
+    canonical: 'https://numaworth.com/',
+  },
+  {
+    route: '/pricing',
+    sourceFile: path.join(PUBLIC_DIR, 'pricing.html'),
+    distFile: path.join(DIST_DIR, 'pricing.html'),
+    canonical: 'https://numaworth.com/pricing',
+  },
+  {
+    route: '/free-tools/net-worth-calculator/',
+    sourceFile: path.join(PUBLIC_DIR, 'free-tools/net-worth-calculator/index.html'),
+    distFile: path.join(DIST_DIR, 'free-tools/net-worth-calculator/index.html'),
+    canonical: 'https://numaworth.com/free-tools/net-worth-calculator/',
+  },
+];
+
+function stripTags(html: string): string {
+  return html
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<noscript[\s\S]*?<\/noscript>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&quot;/gi, '"');
+}
+
+function wordCount(html: string): number {
+  return stripTags(html)
+    .split(/\s+/)
+    .map((word) => word.trim())
+    .filter(Boolean).length;
+}
+
+function firstH1(html: string): string {
+  const match = html.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/i);
+  return match ? stripTags(match[1]).replace(/\s+/g, ' ').trim() : '';
+}
+
+function metaDescription(html: string): string {
+  const match = html.match(/<meta\s+name=["']description["']\s+content=["']([^"']+)["']/i)
+    ?? html.match(/<meta\s+content=["']([^"']+)["']\s+name=["']description["']/i);
+  return match?.[1]?.trim() ?? '';
+}
+
+function canonicalHref(html: string): string {
+  const match = html.match(/<link\s+[^>]*rel=["']canonical["'][^>]*>/i);
+  if (!match) return '';
+  const href = match[0].match(/href=["']([^"']+)["']/i);
+  return href?.[1] ?? '';
+}
+
+function jsonLdBlocks(html: string): unknown[] {
+  const blocks: unknown[] = [];
+  const re = /<script\b[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(html))) {
+    blocks.push(JSON.parse(match[1]));
+  }
+  return blocks;
+}
+
+function jsonLdTypes(value: unknown): string[] {
+  if (!value || typeof value !== 'object') return [];
+  if (Array.isArray(value)) return value.flatMap(jsonLdTypes);
+  const record = value as Record<string, unknown>;
+  const types: string[] = [];
+  const rawType = record['@type'];
+  if (typeof rawType === 'string') types.push(rawType);
+  if (Array.isArray(rawType)) {
+    for (const item of rawType) {
+      if (typeof item === 'string') types.push(item);
+    }
+  }
+  if (record['@graph']) types.push(...jsonLdTypes(record['@graph']));
+  return types;
+}
+
+function loadRawHtml(page: PublicHtmlPage): string {
+  if (fs.existsSync(page.distFile)) return fs.readFileSync(page.distFile, 'utf8');
+  return fs.readFileSync(page.sourceFile, 'utf8');
+}
+
+describe('Indexable public HTML without JavaScript', () => {
+  it.each(INDEXABLE_PAGES)(
+    '$route raw HTML has a product h1, 200+ words, canonical, meta description and JSON-LD',
+    (page) => {
+      const html = loadRawHtml(page);
+      const h1 = firstH1(html);
+
+      expect(h1.length).toBeGreaterThan(0);
+      expect(h1).not.toMatch(/opening numa pro/i);
+      if (page.route === '/free-tools/net-worth-calculator/') {
+        expect(h1).toMatch(/net worth calculator/i);
+        expect(stripTags(html)).toMatch(/numa pro/i);
+      } else {
+        expect(h1).toMatch(/numa pro/i);
+      }
+      expect(wordCount(html)).toBeGreaterThanOrEqual(200);
+      expect(canonicalHref(html)).toBe(page.canonical);
+      expect(metaDescription(html).length).toBeGreaterThan(20);
+
+      const blocks = jsonLdBlocks(html);
+      expect(blocks.length).toBeGreaterThanOrEqual(1);
+      const types = blocks.flatMap(jsonLdTypes);
+      expect(types.some((type) => ['SoftwareApplication', 'WebSite', 'WebApplication', 'WebPage'].includes(type))).toBe(true);
+    },
+  );
+});
