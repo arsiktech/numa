@@ -562,6 +562,7 @@ const es: LocaleDict = {
   "settings.sharedSync": "Sincronizar ahora",
   "settings.sharedDisconnect": "Desconectar",
   "settings.sharedStale": "La última lectura falló. El importe guardado no cambia.",
+  "settings.sharedOff": "La sincronización de saldos compartidos está apagada en este despliegue.",
   "settings.sharedEmpty": "Todavía no hay un hogar conectado."
 };
 

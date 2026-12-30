@@ -19,7 +19,7 @@ type LinkRow = { id: string; householdId: string; status: 'ok' | 'stale' | null;
 
 /** The settings block, given data it does not fetch. */
 export function SharedBalancesBody({
-  links, assets, liabilities, now, canEdit, busy, error, confirming,
+  links, assets, liabilities, now, canEdit, enabled = true, busy, error, confirming,
   householdId, appKey, onHousehold, onKey, onConnect, onSync, onArm, onDisconnect, onKeep,
 }: {
   links: LinkRow[];
@@ -27,6 +27,7 @@ export function SharedBalancesBody({
   liabilities: SharedRecord[];
   now: number;
   canEdit: boolean;
+  enabled?: boolean;
   busy: boolean;
   error: string | null;
   confirming: string | null;
@@ -57,9 +58,11 @@ export function SharedBalancesBody({
             <Row title="Last sync" detail={when ? ago(when, now) : 'Not yet'} />
             {canEdit && (
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16, minHeight: 48, borderBottomWidth: 1, borderBottomColor: c.line }}>
+                {enabled ? (
                 <Pressable onPress={() => onSync(link.id)} disabled={busy} accessibilityRole="button" style={{ minHeight: 44, justifyContent: 'center' }}>
                   <Txt v="body" style={{ fontFamily: 'Manrope_700Bold' }}>Sync now</Txt>
                 </Pressable>
+                ) : null}
                 {confirming === link.id ? (
                   <>
                     <Pressable onPress={() => onDisconnect(link.id)} disabled={busy} accessibilityRole="button" style={{ minHeight: 44, justifyContent: 'center' }}>
@@ -79,7 +82,7 @@ export function SharedBalancesBody({
           </View>
         );
       })}
-      {canEdit && (
+      {canEdit && enabled && (
         <View style={{ paddingVertical: 14, gap: 12, borderBottomWidth: 1, borderBottomColor: c.line }}>
           <Field label="Household id" value={householdId} onChangeText={onHousehold} />
           <Field label="Pro app key" kind="secret" value={appKey} onChangeText={onKey} />
@@ -97,6 +100,7 @@ export function SharedBalancesBody({
 export function SharedBalancesSection() {
   const cloudData = useCloudData();
   const portfolioId = cloudData.status === 'ready' ? cloudData.portfolioId : null;
+  const enabled = useQuery(cloud.sharedSyncEnabled, {});
   const links = useQuery(cloud.sharedLinks, portfolioId ? { portfolioId } : 'skip');
   const connect = useMutation(cloud.connectShared);
   const syncNow = useMutation(cloud.syncShared);
@@ -107,10 +111,11 @@ export function SharedBalancesSection() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
-  if (cloudData.status !== 'ready' || links === undefined) return null;
+  if (cloudData.status !== 'ready' || enabled === undefined || links === undefined) return null;
   const canEdit = cloudData.space.role !== 'viewer';
   const assets = cloudData.snapshot.assets.map(asRecord);
   const liabilities = cloudData.snapshot.liabilities.map(asRecord);
+  if (!enabled && links.length === 0) return null;
   if (!canEdit && links.length === 0) return null;
 
   async function save() {
@@ -142,7 +147,7 @@ export function SharedBalancesSection() {
 
   return (
     <SharedBalancesBody
-      links={links} assets={assets} liabilities={liabilities} now={cloudData.now} canEdit={canEdit}
+      links={links} assets={assets} liabilities={liabilities} now={cloudData.now} canEdit={canEdit} enabled={enabled}
       busy={busy} error={error} confirming={confirming} householdId={householdId} appKey={key}
       onHousehold={setHouseholdId} onKey={setKey} onConnect={save} onSync={sync} onArm={setConfirming}
       onDisconnect={remove} onKeep={() => setConfirming(null)}

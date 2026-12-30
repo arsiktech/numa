@@ -6,6 +6,7 @@ import { SharedBalancesSection } from './SharedBalancesSection';
 
 const NOW = Date.UTC(2026, 10, 25, 18, 42);
 const KEY = 'nspro_example_key_that_must_not_remain_visible';
+let mockEnabled = true;
 let mockLinks: Array<{ id: string; householdId: string; status: 'ok' | 'stale' | null; message: string | null; checkedAt: number | null; readingAt: number | null }> = [];
 let mockCloud: { status: string; portfolioId?: string; space?: { role: string }; snapshot?: { assets: unknown[]; liabilities: unknown[] }; now?: number } = {
   status: 'ready', portfolioId: 'pf', space: { role: 'owner' }, snapshot: { assets: [], liabilities: [] }, now: NOW,
@@ -17,10 +18,10 @@ const mockToast = jest.fn();
 let mockMutationCall = 0;
 
 jest.mock('convex/react', () => ({
-  useQuery: () => mockLinks,
+  useQuery: (ref: string) => (ref === 'enabled' ? mockEnabled : mockLinks),
   useMutation: () => [mockConnect, mockSync, mockDisconnect][mockMutationCall++ % 3],
 }));
-jest.mock('@/cloud/api', () => ({ cloud: { sharedLinks: 'links', connectShared: 'connect', syncShared: 'sync', disconnectShared: 'disconnect' } }));
+jest.mock('@/cloud/api', () => ({ cloud: { sharedSyncEnabled: 'enabled', sharedLinks: 'links', connectShared: 'connect', syncShared: 'sync', disconnectShared: 'disconnect' } }));
 jest.mock('@/data/cloud', () => ({ useCloudData: () => mockCloud }));
 jest.mock('@/ui/Toast', () => ({ useToast: () => mockToast }));
 jest.mock('@/theme/theme', () => ({ useTheme: () => ({ c: { bg: '#000', ink: '#fff', ink2: '#aaa', ink3: '#777', s1: '#111', s2: '#222', line: '#333', line2: '#444', down: '#f55', stroke: '#666' } }) }));
@@ -33,6 +34,7 @@ afterEach(() => {
   if (tree) act(() => tree?.unmount());
   tree = undefined;
   mockMutationCall = 0;
+  mockEnabled = true;
   mockLinks = [];
   mockCloud = { status: 'ready', portfolioId: 'pf', space: { role: 'owner' }, snapshot: { assets: [], liabilities: [] }, now: NOW };
   mockConnect.mockReset(); mockSync.mockReset(); mockDisconnect.mockReset(); mockToast.mockReset();
@@ -76,5 +78,15 @@ describe('Shared balances settings', () => {
     await act(async () => { button('Disconnect').props.onPress(); });
     await act(async () => { button('Disconnect').props.onPress(); });
     expect(mockDisconnect).toHaveBeenCalledWith({ id: 'link' });
+  });
+
+  it('hides connect and sync while the deployment flag is off, and still lets an editor disconnect', async () => {
+    mockEnabled = false;
+    mockLinks = [{ id: 'link', householdId: 'household-one', status: 'ok', message: null, checkedAt: NOW, readingAt: NOW }];
+    await act(async () => { tree = TestRenderer.create(<SharedBalancesSection />); });
+    expect(text()).toContain('household-one');
+    expect(text()).not.toContain('Connect');
+    expect(text()).not.toContain('Sync now');
+    expect(text()).toContain('Disconnect');
   });
 });

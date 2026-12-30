@@ -292,6 +292,7 @@ export const cloud = {
   setLoanTerms: makeFunctionReference<'mutation', WithReceipt<{ id: string; principal?: number | null; startedAt?: number | null; dueKind?: 'fixed' | 'flexible' | null; interestTerms?: 'none' | 'simple' | 'manual' | null; interestRate?: number | null; interestDueDay?: number | null; dueDate?: number | null; note?: { text: string; occurredAt: number } }>, Receipt>('liabilities:setTerms'),
   removeDebtEvent: makeFunctionReference<'mutation', WithReceipt<{ id: string }>, Receipt | null>('debtEvents:remove'),
   portalSources: makeFunctionReference<'query', { portfolioId: string }, PortalSource[]>('liabilitySources:listForPortfolio'),
+  sharedSyncEnabled: makeFunctionReference<'query', Record<string, never>, boolean>('sharedLinks:syncEnabled'),
   sharedLinks: makeFunctionReference<'query', { portfolioId: string }, SharedLink[]>('sharedLinks:listForPortfolio'),
   connectShared: makeFunctionReference<'mutation', { portfolioId: string; householdId: string; token: string }, { id: string }>('sharedLinks:connect'),
   syncShared: makeFunctionReference<'mutation', { id: string }, null>('sharedLinks:syncNow'),

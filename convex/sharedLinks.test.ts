@@ -1,11 +1,19 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { update as updateLiability } from "./liabilities";
-import { save } from "./sharedLinks";
+import { connect, refreshDue, save, syncNow, syncOne } from "./sharedLinks";
 import { buildMobileDashboard } from "./lib/mobileDashboard";
 import { fetchShared, planRecords, readSharedBalances, type Post } from "./lib/sharedBalances";
 
 const NOW = Date.UTC(2026, 10, 25, 12);
 const HOUSEHOLD = "household-one-test";
+const KEY = `nspro_${"a".repeat(43)}`;
+const FLAG = "NUMA_SHARED_SYNC_ENABLED";
+const previousFlag = process.env[FLAG];
+
+afterEach(() => {
+  if (previousFlag === undefined) delete process.env[FLAG];
+  else process.env[FLAG] = previousFlag;
+});
 
 const reading = (lines: Array<[string, string, string]>, your = lines.reduce((sum, [, , minor]) => sum + BigInt(minor), 0n).toString()) => JSON.stringify({
   householdId: HOUSEHOLD, currency: "EUR", exponent: 2, status: "ok", yourMinorUnits: your,
@@ -82,7 +90,12 @@ function fixture() {
       return q;
     },
   };
-  const ctx = { db, auth: { getUserIdentity: async () => ({ subject: "user" }) } } as any;
+  const scheduled: unknown[] = [];
+  const ctx = {
+    db,
+    scheduler: { runAfter: async (...args: unknown[]) => { scheduled.push(args); } },
+    auth: { getUserIdentity: async () => ({ subject: "user" }) },
+  } as any;
   const worth = () => buildMobileDashboard({
     portfolio: { defaultCurrency: "EUR" }, transactions: [], holdings: [], goals: [], nowMs: NOW,
     assets: [...rows].filter(([id]) => tables.get(id) === "assets").map(([, row]) => row),
@@ -92,6 +105,7 @@ function fixture() {
     call: (fn: any, args: object) => fn._handler(ctx, args),
     row: (id: string) => rows.get(id),
     of: (table: string) => [...rows].filter(([id]) => tables.get(id) === table).map(([, row]) => row),
+    scheduled,
     worth,
   };
 }
@@ -136,5 +150,37 @@ describe("saving a Numa Shared reading", () => {
     const synced = f.of("liabilities").find((row) => row.sharedSync);
     await expect(f.call(updateLiability, { id: synced._id, patch: { balance: 1 } })).rejects.toThrow(/Numa Shared/);
     expect(f.row(synced._id).balance).toBe(12.5);
+  });
+});
+
+describe("Numa Shared sync flag", () => {
+  it("refuses a new connection and a manual read while the flag is off", async () => {
+    delete process.env[FLAG];
+    const f = fixture();
+    await expect(f.call(connect, { portfolioId: "pf", householdId: HOUSEHOLD, token: KEY })).rejects.toThrow(/sync is off/);
+    await expect(f.call(syncNow, { id: "link" })).rejects.toThrow(/sync is off/);
+    expect(f.of("sharedLinks")).toHaveLength(1);
+    expect(f.scheduled).toEqual([]);
+  });
+
+  it("does not pull households on the schedule while the flag is off", async () => {
+    delete process.env[FLAG];
+    const ctx = {
+      runQuery: async () => { throw new Error("schedule must not read links while sync is off"); },
+      runMutation: async () => { throw new Error("schedule must not write while sync is off"); },
+    };
+    expect(await refreshDue._handler(ctx, {})).toBe(0);
+    expect(await syncOne._handler(ctx, { linkId: "link" })).toBe(false);
+  });
+
+  it("connects and schedules a read when the flag is on", async () => {
+    process.env[FLAG] = "1";
+    const f = fixture();
+    const created = await f.call(connect, { portfolioId: "pf", householdId: "household-two-test", token: KEY });
+    expect(created).toMatchObject({ id: expect.any(String) });
+    expect(f.of("sharedLinks")).toHaveLength(2);
+    expect(f.scheduled).toHaveLength(1);
+    await f.call(syncNow, { id: "link" });
+    expect(f.scheduled).toHaveLength(2);
   });
 });

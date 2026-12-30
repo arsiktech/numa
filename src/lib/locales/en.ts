@@ -565,7 +565,8 @@ export const en = {
   "settings.sharedSync": "Sync now",
   "settings.sharedDisconnect": "Disconnect",
   "settings.sharedStale": "The last read failed. The saved amount is unchanged.",
-  "settings.sharedEmpty": "No household connected yet."
+  "settings.sharedEmpty": "No household connected yet.",
+  "settings.sharedOff": "Shared balance sync is off on this deployment."
 } satisfies Record<string, string>;
 
 /** Every non-English locale must provide exactly the English key set. */
