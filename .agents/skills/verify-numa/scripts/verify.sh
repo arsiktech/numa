@@ -56,7 +56,7 @@ const fs = require("node:fs");
 
 const base = process.argv[2];
 const testFileRe = /(?:^|\/)(?:__tests__|tests?)\/.*\.[cm]?[jt]sx?$|\.(?:test|spec)\.[cm]?[jt]sx?$/;
-const codeWeakenRe = /\b(?:test|it|describe|suite|context|t)\b[^\n;]*\.(?:skip|only|todo|fixme|skipIf)\b|\.(?:skipIf|fixme)\b|\.runIf\s*\(\s*false\b|\b(?:xdescribe|xit|xtest|fdescribe|fit)\s*\(|\{\s*(?:skip|only)\s*:\s*true\b/;
+const codeWeakenRe = /\b(?:test|it|describe|suite|context|t)\b[^\n;]*\.(?:skip|only|todo|fixme|skipIf)\b|^\s*\.(?:skip|only|todo|fixme|skipIf)\b|\.(?:skipIf|fixme)\b|(?:\b(?:test|it|describe|suite|context|t)\b[^\n;]*|^\s*)\.runIf\s*\(\s*false\b|\b(?:xdescribe|xit|xtest|fdescribe|fit)\s*\(|\{\s*(?:skip|only)\s*:\s*true\b/;
 const commentWeakenRe = /\beslint-disable\b|@ts-(?:ignore|expect-error|nocheck)\b/;
 const assertRe = /\bexpect\s*\(|\bassert(?:\.\w+)?\s*\(/g;
 
@@ -65,9 +65,6 @@ function scanLine(line, state) {
   let comment = "";
   let i = 0;
   const n = line.length;
-  if (!state.inBlockComment && /^\s*\*/.test(line)) {
-    return { code: "", comment: line };
-  }
   while (i < n) {
     if (state.inBlockComment) {
       const end = line.indexOf("*/", i);
@@ -78,6 +75,20 @@ function scanLine(line, state) {
       comment += line.slice(i, end + 2);
       i = end + 2;
       state.inBlockComment = false;
+      continue;
+    }
+    if (state.inTemplate) {
+      if (line[i] === "\\") {
+        i += 2;
+        continue;
+      }
+      if (line[i] === "`") {
+        state.inTemplate = false;
+        code += " ";
+        i += 1;
+        continue;
+      }
+      i += 1;
       continue;
     }
     const ch = line[i];
@@ -98,7 +109,28 @@ function scanLine(line, state) {
       state.inBlockComment = false;
       continue;
     }
-    if (ch === "'" || ch === '"' || ch === "`") {
+    if (ch === "`") {
+      code += " ";
+      i += 1;
+      let closed = false;
+      while (i < n) {
+        if (line[i] === "\\") {
+          i += 2;
+          continue;
+        }
+        if (line[i] === "`") {
+          i += 1;
+          closed = true;
+          break;
+        }
+        i += 1;
+      }
+      if (!closed) {
+        state.inTemplate = true;
+      }
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
       const quote = ch;
       code += " ";
       i += 1;
@@ -121,38 +153,129 @@ function scanLine(line, state) {
   return { code, comment };
 }
 
+function scanFileLines(text) {
+  const state = { inBlockComment: false, inTemplate: false };
+  return text.split("\n").map((line) => scanLine(line, state));
+}
+
+function countAssertionsInText(text) {
+  let count = 0;
+  for (const { code } of scanFileLines(text)) {
+    const matches = code.match(assertRe);
+    if (matches) count += matches.length;
+  }
+  return count;
+}
+
+function isInsideSkipIfCall(scannedLines, lineIdx) {
+  let depth = 0;
+  for (let i = lineIdx; i >= 0; i -= 1) {
+    const code = scannedLines[i].code;
+    for (let j = code.length - 1; j >= 0; j -= 1) {
+      const ch = code[j];
+      if (ch === ")") depth += 1;
+      else if (ch === "(") {
+        if (depth === 0) {
+          const before = code.slice(0, j);
+          if (/\.skipIf\s*$/.test(before)) return true;
+          if (/\.runIf\s*$/.test(before)) {
+            const argSlice = scannedLines.slice(i, lineIdx + 1).map((x) => x.code).join("\n");
+            if (/\bfalse\b/.test(argSlice)) return true;
+          }
+          return false;
+        }
+        depth -= 1;
+      }
+    }
+  }
+  return false;
+}
+
 let diffBase = base;
 try {
   const mb = execFileSync("git", ["merge-base", base, "HEAD"], { encoding: "utf8" }).trim();
   if (mb) diffBase = mb;
 } catch {}
+
+const violations = [];
+
+// 1. Check deletions and renames out of test discovery (including 0-byte test files)
+const nameStatusRaw = execFileSync(
+  "git",
+  ["-c", "core.quotepath=false", "diff", "--no-ext-diff", "--name-status", "-z", diffBase, "--"],
+  { encoding: "utf8" },
+);
+const nsTokens = nameStatusRaw.split("\0");
+for (let i = 0; i < nsTokens.length; ) {
+  const status = nsTokens[i++];
+  if (!status) break;
+  if (status.startsWith("R") || status.startsWith("C")) {
+    const oldPath = nsTokens[i++];
+    const newPath = nsTokens[i++];
+    if (status.startsWith("R") && testFileRe.test(oldPath) && !testFileRe.test(newPath)) {
+      violations.push(`${oldPath}: renamed test file out of test discovery (to ${newPath})`);
+    }
+  } else {
+    const filePath = nsTokens[i++];
+    if (status === "D" && testFileRe.test(filePath)) {
+      violations.push(`${filePath}: deleted test file`);
+    }
+  }
+}
+
+// 2. Scan unified=0 diff with exact line numbers mapped to full-file lexer state
 const diff = execFileSync(
   "git",
   ["-c", "core.quotepath=false", "diff", "--no-ext-diff", "--no-color", "--unified=0", diffBase, "--"],
   { encoding: "utf8" },
 );
 
-let prevFile = null;
-let curFile = null;
-let addState = { inBlockComment: false };
-let delState = { inBlockComment: false };
-const addedAsserts = new Map();
-const removedAsserts = new Map();
-const violations = [];
-
-function checkUnclosedBlockComment() {
-  if (curFile && testFileRe.test(curFile) && addState.inBlockComment && !delState.inBlockComment) {
-    violations.push(`${curFile}: unclosed block comment added in test hunk`);
+const fileCache = new Map();
+function getScannedFile(file) {
+  if (!fileCache.has(file)) {
+    try {
+      fileCache.set(file, scanFileLines(fs.readFileSync(file, "utf8")));
+    } catch {
+      fileCache.set(file, null);
+    }
   }
+  return fileCache.get(file);
+}
+
+const baseFileCache = new Map();
+function getBaseScannedFile(file) {
+  if (!baseFileCache.has(file)) {
+    try {
+      const content = execFileSync("git", ["show", `${diffBase}:${file}`], { encoding: "utf8" });
+      baseFileCache.set(file, scanFileLines(content));
+    } catch {
+      baseFileCache.set(file, null);
+    }
+  }
+  return baseFileCache.get(file);
+}
+
+let curFile = null;
+let prevFile = null;
+let newLineNo = 0;
+let oldLineNo = 0;
+let hunkAdded = 0;
+let hunkRemoved = 0;
+const touchedFiles = new Set();
+
+function finishHunk() {
+  if (curFile && testFileRe.test(curFile) && hunkRemoved > hunkAdded) {
+    violations.push(`${curFile}: hunk dropped assertions (removed ${hunkRemoved}, added ${hunkAdded})`);
+  }
+  hunkAdded = 0;
+  hunkRemoved = 0;
 }
 
 for (const line of diff.split("\n")) {
   if (line.startsWith("diff --git ")) {
-    checkUnclosedBlockComment();
-    prevFile = null;
+    finishHunk();
     curFile = null;
-    addState = { inBlockComment: false };
-    delState = { inBlockComment: false };
+    prevFile = null;
     continue;
   }
   if (line.startsWith("--- a/")) {
@@ -164,44 +287,66 @@ for (const line of diff.split("\n")) {
     continue;
   }
   if (line === "+++ /dev/null") {
-    if (prevFile && testFileRe.test(prevFile)) {
-      violations.push(`${prevFile}: deleted test file`);
-    }
     curFile = null;
     continue;
   }
   if (line.startsWith("+++ b/")) {
     curFile = line.slice(6).replace(/\t$/, "");
+    if (testFileRe.test(curFile)) touchedFiles.add(curFile);
     continue;
   }
   if (line.startsWith("@@ ")) {
-    checkUnclosedBlockComment();
-    addState = { inBlockComment: false };
-    delState = { inBlockComment: false };
+    finishHunk();
+    const m = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line);
+    oldLineNo = m ? Number(m[1]) : 1;
+    newLineNo = m ? Number(m[2]) : 1;
     continue;
   }
   if (!curFile || !testFileRe.test(curFile)) continue;
   if (line.startsWith("+") && !line.startsWith("+++")) {
-    const body = line.slice(1);
-    const { code, comment } = scanLine(body, addState);
-    if (codeWeakenRe.test(code) || commentWeakenRe.test(comment)) {
-      violations.push(`${curFile}: weakened test marker added: ${body.trim()}`);
+    const idx = newLineNo - 1;
+    newLineNo += 1;
+    const scanned = getScannedFile(curFile);
+    const entry = scanned && scanned[idx] ? scanned[idx] : scanLine(line.slice(1), { inBlockComment: false, inTemplate: false });
+    if (codeWeakenRe.test(entry.code) || commentWeakenRe.test(entry.comment)) {
+      violations.push(`${curFile}:${idx + 1}: weakened test marker added: ${line.slice(1).trim()}`);
+    } else if (scanned && entry.code.trim() && isInsideSkipIfCall(scanned, idx)) {
+      violations.push(`${curFile}:${idx + 1}: modified skipIf/runIf condition in test file: ${line.slice(1).trim()}`);
     }
-    const matches = code.match(assertRe);
-    if (matches) {
-      addedAsserts.set(curFile, (addedAsserts.get(curFile) ?? 0) + matches.length);
-    }
+    const matches = entry.code.match(assertRe);
+    if (matches) hunkAdded += matches.length;
   } else if (line.startsWith("-") && !line.startsWith("---")) {
-    const body = line.slice(1);
-    const { code } = scanLine(body, delState);
-    const matches = code.match(assertRe);
-    if (matches) {
-      removedAsserts.set(curFile, (removedAsserts.get(curFile) ?? 0) + matches.length);
-    }
+    const idx = oldLineNo - 1;
+    oldLineNo += 1;
+    const baseScanned = prevFile ? getBaseScannedFile(prevFile) : null;
+    const entry = baseScanned && baseScanned[idx] ? baseScanned[idx] : scanLine(line.slice(1), { inBlockComment: false, inTemplate: false });
+    const matches = entry.code.match(assertRe);
+    if (matches) hunkRemoved += matches.length;
   }
 }
-checkUnclosedBlockComment();
+finishHunk();
 
+// 3. Whole-file assertion balance check (catches multi-line /* ... */ commenting out untouched lines!)
+for (const file of [...touchedFiles].sort()) {
+  const baseScanned = getBaseScannedFile(file);
+  const curScanned = getScannedFile(file);
+  if (!baseScanned || !curScanned) continue;
+  let baseCount = 0;
+  let curCount = 0;
+  for (const { code } of baseScanned) {
+    const m = code.match(assertRe);
+    if (m) baseCount += m.length;
+  }
+  for (const { code } of curScanned) {
+    const m = code.match(assertRe);
+    if (m) curCount += m.length;
+  }
+  if (curCount < baseCount) {
+    violations.push(`${file}: total active assertions dropped (${baseCount} -> ${curCount})`);
+  }
+}
+
+// 4. Scan untracked new test files
 const untracked = execFileSync(
   "git",
   ["ls-files", "--others", "--exclude-standard", "-z"],
@@ -216,19 +361,12 @@ for (const file of untracked) {
   } catch {
     continue;
   }
-  const state = { inBlockComment: false };
-  for (const body of content.split("\n")) {
-    const { code, comment } = scanLine(body, state);
+  const scanned = scanFileLines(content);
+  for (let i = 0; i < scanned.length; i += 1) {
+    const { code, comment } = scanned[i];
     if (codeWeakenRe.test(code) || commentWeakenRe.test(comment)) {
-      violations.push(`${file}: weakened test marker in untracked test file: ${body.trim()}`);
+      violations.push(`${file}:${i + 1}: weakened test marker in untracked test file`);
     }
-  }
-}
-
-for (const [file, removed] of [...removedAsserts.entries()].sort()) {
-  const added = addedAsserts.get(file) ?? 0;
-  if (removed > added) {
-    violations.push(`${file}: net assertion count dropped (removed ${removed}, added ${added})`);
   }
 }
 
