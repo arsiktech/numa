@@ -1,8 +1,28 @@
 import { describe, expect, it } from "vitest";
+import { MULTICALL } from "./lib/evm";
 import { fetchPublicWallet, formatUnits, isAaveToken, type Call, type Get } from "./lib/publicWallets";
 
 const BTC = "bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh";
 const EVM = "0x3304e22ddaa22bcdc5fca2269b418046ae7b566a";
+
+const word = (n: bigint | number | string) => (typeof n === "string" ? n.replace(/^0x/, "").padStart(64, "0") : (BigInt(n) < 0n ? 2n ** 256n + BigInt(n) : BigInt(n)).toString(16).padStart(64, "0"));
+const ret = (...xs: Array<bigint | number | string>) => "0x" + xs.map(word).join("");
+
+/** A Multicall3 mock that answers each inner call with `answer`, matching aggregate3 ABI encoding. */
+function multicallAnswer(data: string, answer: (to: string, data: string) => string | null): string {
+  const h = data.slice(10);
+  const at = (byte: number) => Number(BigInt("0x" + h.slice(byte * 2, byte * 2 + 64)));
+  const n = at(32), base = 64;
+  const results = Array.from({ length: n }, (_, i) => {
+    const t = base + at(base + i * 32);
+    const to = "0x" + h.slice((t + 12) * 2, (t + 32) * 2), len = at(t + 96);
+    return answer(to, "0x" + h.slice((t + 128) * 2, (t + 128 + len) * 2));
+  });
+  const tuples = results.map((r) => { const d = (r ?? "0x").slice(2); return word(r === null ? 0 : 1) + word(0x40) + word(d.length / 2) + d.padEnd(Math.ceil(d.length / 64) * 64, "0"); });
+  let off = n * 32;
+  const heads = tuples.map((t) => { const x = off; off += t.length / 2; return word(x); });
+  return "0x" + word(0x20) + word(n) + heads.join("") + tuples.join("");
+}
 
 function fake(routes: Record<string, unknown>): Get {
   return async (url) => {
@@ -149,9 +169,9 @@ describe("fetchPublicWallet", () => {
 });
 
 describe("fetchPublicWallet with lending and pools", () => {
-  const word = (n: bigint | string) => (typeof n === "string" ? n.replace(/^0x/, "").padStart(64, "0") : (n < 0n ? 2n ** 256n + n : n).toString(16).padStart(64, "0"));
   const COMET = "0xb125e6687d4313864e53df431d5425969c15eb2f", USDC = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
   const call: Call = async (_rpc, to, data) => {
+    if (to === MULTICALL) return multicallAnswer(data, (t, d) => (t.toLowerCase() === COMET && d.startsWith("0x70a08231") ? ret(1_000_000_000n) : ret(0n)));
     if (to.toLowerCase() !== COMET) return "0x" + word(0n).repeat(6);
     const sel = data.slice(0, 10);
     if (sel === "0xdc4abafd") return "0x" + [5n, 0n, 0n, 0n, 0n].map(word).join("");
@@ -182,5 +202,111 @@ describe("fetchPublicWallet with lending and pools", () => {
     expect(s.defiFailedChains).toEqual(["ethereum", "base", "arbitrum", "optimism", "polygon"]);
     expect(s.tokens.map((t) => t.symbol)).toEqual(["cUSDCv3"]);
     expect(s.partial).toBe(true);
+  });
+});
+
+describe("on-chain verification of ERC-20 token balances", () => {
+  const STALE = "0x1111111111111111111111111111111111111111";
+  const LIVE = "0x2222222222222222222222222222222222222222";
+  const PARTIAL = "0x3333333333333333333333333333333333333333";
+  const REVERTING = "0x4444444444444444444444444444444444444444";
+  const HOLDER_ARG = word(EVM);
+  const ZERO6 = "0x" + word(0n).repeat(6);
+
+  function chainRpc(balances: Record<string, bigint | null>, opts: { failRpc?: boolean; asked?: Array<{ rpc: string; to: string; holder: string }> } = {}): Call {
+    return async (rpc, to, data) => {
+      if (to === MULTICALL && rpc.includes("optimism")) {
+        if (opts.failRpc) throw new Error("rpc down");
+        return multicallAnswer(data, (target, calldata) => {
+          expect(calldata.slice(0, 10)).toBe("0x70a08231");
+          opts.asked?.push({ rpc, to: target.toLowerCase(), holder: calldata.slice(10) });
+          const bal = balances[target.toLowerCase()];
+          return bal === null || bal === undefined ? null : ret(bal);
+        });
+      }
+      return ZERO6;
+    };
+  }
+
+  it("drops a stale 2.000321 explorer balance when on-chain balanceOf returns dust and corrects partial staleness", async () => {
+    const asked: Array<{ rpc: string; to: string; holder: string }> = [];
+    const get = fake({
+      [`https://explorer.optimism.io/api/v2/addresses/${EVM}/tokens`]: { items: [
+        { value: "2000320999999999488", token: { address_hash: STALE, symbol: "WEETH", name: "Wrapped eETH", decimals: "18", exchange_rate: "1811.41", reputation: "ok" } },
+        { value: "16626", token: { address_hash: LIVE, symbol: "WBTC", name: "Wrapped BTC", decimals: "8", exchange_rate: "90000", reputation: "ok" } },
+        { value: "500000000", token: { address_hash: PARTIAL, symbol: "USDC", name: "USD Coin", decimals: "6", exchange_rate: "1", reputation: "ok" } },
+        // Duplicate contract entry from a noisy indexer must only be counted once.
+        { value: "16626", token: { address_hash: LIVE.toUpperCase().replace("0X", "0x"), symbol: "WBTC", name: "Wrapped BTC", decimals: "8", exchange_rate: "90000", reputation: "ok" } },
+      ] },
+      [`https://explorer.optimism.io/api/v2/addresses/${EVM}`]: { coin_balance: "0", exchange_rate: "2500" },
+      "https://api.fluid.instadapp.io/": { data: [] },
+    });
+    const call = chainRpc({ [STALE]: 0x6f3f9ab5afn, [LIVE]: 16_626n, [PARTIAL]: 200_000_000n }, { asked });
+    const s = await fetchPublicWallet(EVM, "evm", get, 1000, call);
+    expect(asked).toEqual([
+      { rpc: "https://optimism-rpc.publicnode.com", to: STALE, holder: HOLDER_ARG },
+      { rpc: "https://optimism-rpc.publicnode.com", to: PARTIAL, holder: HOLDER_ARG },
+      { rpc: "https://optimism-rpc.publicnode.com", to: LIVE, holder: HOLDER_ARG },
+    ]);
+    expect(s.tokens.map((t) => [t.chain, t.tokenAddress, t.symbol, t.quantity, t.valueUsd])).toEqual([
+      ["optimism", PARTIAL, "USDC", "200", 200],
+      ["optimism", LIVE, "WBTC", "0.00016626", 14.96],
+    ]);
+    expect(s.tokenValueUsd).toBe(214.96);
+    expect(s.totalValueUsd).toBe(214.96);
+    expect(s.tokenFailedChains).not.toContain("optimism");
+    expect(s.tokenFallbackChains).not.toContain("optimism");
+  });
+
+  it("drops a stale 2.000321 Alchemy balance when explorer fails and on-chain balanceOf returns dust", async () => {
+    const get = fake({
+      "https://explorer.optimism.io/": new Error("HTTP 403"),
+      "https://api.fluid.instadapp.io/": { data: [] },
+    });
+    const post = async (url: string, body: unknown) => {
+      if (url.includes("morpho")) return { data: { ethereum: null, base: null, arbitrum: null, optimism: null, polygon: null }, errors: ["ethereum", "base", "arbitrum", "optimism", "polygon"].map((c) => ({ path: [c], status: "NOT_FOUND" })) };
+      const net = (body as { addresses: Array<{ networks: string[] }> }).addresses[0].networks[0];
+      if (net !== "opt-mainnet") return { data: { pageKey: null, tokens: [] } };
+      return { data: { pageKey: null, tokens: [
+        { tokenAddress: STALE, tokenBalance: "0x1bc29159f1c10e00", tokenMetadata: { symbol: "WEETH", decimals: 18, name: "Wrapped eETH" }, tokenPrices: [{ currency: "usd", value: "1811.41" }] },
+        { tokenAddress: LIVE, tokenBalance: "0x40f2", tokenMetadata: { symbol: "WBTC", decimals: 8, name: "Wrapped BTC" }, tokenPrices: [{ currency: "usd", value: "90000" }] },
+      ] } };
+    };
+    const call = chainRpc({ [STALE]: 0x6f3f9ab5afn, [LIVE]: 16_626n });
+    const s = await fetchPublicWallet(EVM, "evm", get, 1000, call, post, { alchemyKey: "free-key" });
+    expect(s.tokens.map((t) => [t.chain, t.tokenAddress, t.symbol, t.quantity, t.valueUsd])).toEqual([
+      ["optimism", LIVE, "WBTC", "0.00016626", 14.96],
+    ]);
+    expect(s.tokenValueUsd).toBe(14.96);
+    expect(s.tokenFailedChains).toEqual([]);
+    expect(s.tokenFallbackChains).toEqual([]);
+    expect(s.partial).toBe(false);
+  });
+
+  it("refuses to count unverified indexer balances when RPC fails, drops reverting tokens, and recovers once RPC answers", async () => {
+    const get = fake({
+      [`https://eth.blockscout.com/api/v2/addresses/${EVM}/tokens`]: { items: [] },
+      [`https://eth.blockscout.com/api/v2/addresses/${EVM}`]: { coin_balance: "0", exchange_rate: "2500" },
+      [`https://explorer.optimism.io/api/v2/addresses/${EVM}/tokens`]: { items: [
+        { value: "2000320999999999488", token: { address_hash: STALE, symbol: "WEETH", name: "Wrapped eETH", decimals: "18", exchange_rate: "1811.41", reputation: "ok" } },
+        { value: "16626", token: { address_hash: LIVE, symbol: "WBTC", name: "Wrapped BTC", decimals: "8", exchange_rate: "90000", reputation: "ok" } },
+        { value: "1000000000000000000", token: { address_hash: REVERTING, symbol: "BROKEN", name: "Reverting Token", decimals: "18", exchange_rate: "50", reputation: "ok" } },
+      ] },
+      [`https://explorer.optimism.io/api/v2/addresses/${EVM}`]: { coin_balance: "0", exchange_rate: "2500" },
+      "https://api.fluid.instadapp.io/": { data: [] },
+    });
+    const down = await fetchPublicWallet(EVM, "evm", get, 1000, chainRpc({}, { failRpc: true }));
+    expect(down.tokens).toEqual([]);
+    expect(down.tokenValueUsd).toBe(0);
+    expect(down.tokenFailedChains).toContain("optimism");
+    expect(down.failedChains).toContain("optimism");
+    expect(down.partial).toBe(true);
+
+    const recovered = await fetchPublicWallet(EVM, "evm", get, 2000, chainRpc({ [STALE]: 0x6f3f9ab5afn, [LIVE]: 16_626n, [REVERTING]: null }));
+    expect(recovered.tokens.map((t) => [t.chain, t.tokenAddress, t.symbol, t.quantity, t.valueUsd])).toEqual([
+      ["optimism", LIVE, "WBTC", "0.00016626", 14.96],
+    ]);
+    expect(recovered.tokenValueUsd).toBe(14.96);
+    expect(recovered.tokenFailedChains).not.toContain("optimism");
   });
 });

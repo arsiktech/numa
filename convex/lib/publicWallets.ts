@@ -7,7 +7,7 @@
  */
 
 import { aaveLegs, chainDrafts, etherfiCash, etherfiHeldTokens, fluidLending, morpho, priceDrafts, priceLegs, type Draft, type Post } from "./defiPositions";
-import { BLOCKSCOUT_PRO, explorerGet } from "./evm";
+import { BLOCKSCOUT_PRO, explorerGet, firstWord, multicall, pad } from "./evm";
 import { fallbackTokens } from "./tokenFallback";
 
 export type Get = (url: string) => Promise<unknown>;
@@ -141,19 +141,21 @@ async function bitcoin(address: string, get: Get): Promise<WalletToken[]> {
 }
 
 type EvmChain = (typeof EVM_CHAIN_LIST)[number] & { hosts: readonly string[]; nftApi?: string };
+type IndexedToken = { token: WalletToken; decimals?: number; native?: boolean };
+const EVM_ADDRESS = /^0x[0-9a-f]{40}$/i;
 
-async function evmChain(chain: EvmChain, address: string, get: Get): Promise<WalletToken[]> {
+async function evmChain(chain: EvmChain, address: string, get: Get): Promise<IndexedToken[]> {
   const info = (await explorerGet(chain.hosts, `/api/v2/addresses/${address}`, get)) as { coin_balance?: unknown; exchange_rate?: unknown };
   if (!info || typeof info !== "object") throw new Error("bad response");
-  const out: WalletToken[] = [];
+  const out: IndexedToken[] = [];
   const coin = typeof info.coin_balance === "string" ? info.coin_balance : info.coin_balance === null ? "0" : null;
   if (coin === null) throw new Error("bad response");
   if (coin !== "0") {
-    out.push(priced({ id: `${chain.id}:native`, chain: chain.id, chainName: chain.name, symbol: chain.coin, name: chain.coinName, quantity: formatUnits(coin, 18), verified: true, suspectedSpam: false }, num(info.exchange_rate)));
+    out.push({ token: priced({ id: `${chain.id}:native`, chain: chain.id, chainName: chain.name, symbol: chain.coin, name: chain.coinName, quantity: formatUnits(coin, 18), verified: true, suspectedSpam: false }, num(info.exchange_rate)), native: true });
   }
   const page = (await explorerGet(chain.hosts, `/api/v2/addresses/${address}/tokens?type=ERC-20`, get)) as { items?: unknown };
   const items = Array.isArray(page?.items) ? page.items : [];
-  const tokens: WalletToken[] = [];
+  const tokens: IndexedToken[] = [];
   for (const item of items as Array<{ value?: unknown; token?: Record<string, unknown> }>) {
     const t = item.token;
     if (!t || typeof item.value !== "string" || typeof t.symbol !== "string") continue;
@@ -161,17 +163,62 @@ async function evmChain(chain: EvmChain, address: string, get: Get): Promise<Wal
     if (isAaveToken(t.symbol, String(t.name ?? ""))) continue;
     const price = num(t.exchange_rate);
     if (price === undefined) continue; // No market price: almost always spam, and never counted.
+    const decimals = Number(t.decimals ?? 18);
     let quantity: string;
-    try { quantity = formatUnits(item.value, Number(t.decimals ?? 18)); } catch { continue; }
+    try { quantity = formatUnits(item.value, decimals); } catch { continue; }
     const token = priced({
       id: `${chain.id}:${String(t.address_hash ?? t.symbol).toLowerCase()}`, chain: chain.id, chainName: chain.name,
       tokenAddress: typeof t.address_hash === "string" ? t.address_hash.toLowerCase() : undefined,
       symbol: t.symbol.slice(0, 24), name: String(t.name ?? t.symbol).slice(0, 80), quantity, verified: t.reputation === "ok", suspectedSpam: false,
     }, price);
-    if ((token.valueUsd ?? 0) >= MIN_TOKEN_USD) tokens.push(token);
+    if ((token.valueUsd ?? 0) >= MIN_TOKEN_USD) tokens.push({ token, decimals });
   }
-  tokens.sort((a, b) => (b.valueUsd ?? 0) - (a.valueUsd ?? 0));
-  return [...out, ...tokens.slice(0, MAX_TOKENS_PER_CHAIN)];
+  tokens.sort((a, b) => (b.token.valueUsd ?? 0) - (a.token.valueUsd ?? 0));
+  return [...out, ...tokens];
+}
+
+/**
+ * Checks every indexer-reported ERC-20 balance against `balanceOf(address)` on the chain itself
+ * in one Multicall3 request, keyed by chain + contract + holder. Explorers and token indexers can
+ * keep stale balances after a token leaves; the chain's own state is the authority.
+ */
+async function verifyErc20Balances(chain: EvmChain, address: string, items: IndexedToken[], call: Call | undefined, nativeFirst: boolean): Promise<WalletToken[]> {
+  const native = items.filter((i) => i.native).map((i) => i.token);
+  const seen = new Set<string>();
+  const erc20 = items.filter((i) => {
+    if (i.native) return false;
+    const key = i.token.tokenAddress?.toLowerCase();
+    if (key) {
+      if (seen.has(key)) return false;
+      seen.add(key);
+    }
+    return true;
+  });
+  let verified: WalletToken[];
+  if (!call || !erc20.length) {
+    verified = erc20.map((i) => i.token);
+  } else {
+    const addressable = erc20.filter((i) => typeof i.token.tokenAddress === "string" && EVM_ADDRESS.test(i.token.tokenAddress) && i.decimals !== undefined);
+    const results = addressable.length
+      ? await multicall(call, chain.rpc, addressable.map((i) => ({ to: i.token.tokenAddress!, data: "0x70a08231" + pad(address) })))
+      : [];
+    if (results.length !== addressable.length) throw new Error("bad response");
+    verified = [];
+    for (let i = 0; i < addressable.length; i++) {
+      const raw = firstWord(results[i]);
+      if (raw === null || raw === 0n) continue;
+      const { token, decimals } = addressable[i];
+      if (token.priceUsd === undefined) continue;
+      const quantity = formatUnits(raw.toString(), decimals!);
+      const valueUsd = round(Number(quantity) * token.priceUsd);
+      if (Number.isFinite(valueUsd) && valueUsd >= MIN_TOKEN_USD) verified.push({ ...token, quantity, valueUsd });
+    }
+  }
+  if (nativeFirst) {
+    verified.sort((a, b) => (b.valueUsd ?? 0) - (a.valueUsd ?? 0));
+    return [...native, ...verified.slice(0, MAX_TOKENS_PER_CHAIN)];
+  }
+  return [...native, ...verified].sort((a, b) => (b.valueUsd ?? 0) - (a.valueUsd ?? 0)).slice(0, MAX_TOKENS_PER_CHAIN);
 }
 
 /** Aave, Compound and pools on one chain, before pool and Compound tokens are priced. */
@@ -185,23 +232,27 @@ async function evmDefi(chain: EvmChain, address: string, call: Call, get: Get): 
   return { aave, drafts, priced: fluid, incomplete };
 }
 
-/** A chain's tokens from its explorer, or, when the explorer is down, its main tokens from the chain. */
+/** A chain's tokens from its explorer (verified against on-chain balanceOf), or, when the explorer is down, its main tokens from the chain. */
 async function evmTokens(chain: EvmChain, address: string, get: Get, call?: Call, post?: Post, alchemyKey?: string): Promise<{ tokens: WalletToken[]; fallback: boolean }> {
+  let indexed: { items: IndexedToken[]; nativeFirst: boolean } | null = null;
   try {
-    return { tokens: await evmChain(chain, address, get), fallback: false };
+    indexed = { items: await evmChain(chain, address, get), nativeFirst: true };
   } catch (error) {
     if (alchemyKey && post) {
-      try { return { tokens: await alchemyTokens(chain, address, alchemyKey, post), fallback: false }; } catch { /* the chain itself is next */ }
+      try { indexed = { items: await alchemyTokens(chain, address, alchemyKey, post), nativeFirst: false }; } catch { /* the chain itself is next */ }
     }
-    if (!call) throw error;
-    return { tokens: await fallbackTokens(chain, address, call, get), fallback: true };
+    if (!indexed) {
+      if (!call) throw error;
+      return { tokens: await fallbackTokens(chain, address, call, get), fallback: true };
+    }
   }
+  return { tokens: await verifyErc20Balances(chain, address, indexed.items, call, indexed.nativeFirst), fallback: false };
 }
 
 /** Every token on one chain with Alchemy's price, from its Data API, up to six pages (spam-heavy wallets run to three). */
-async function alchemyTokens(chain: EvmChain, address: string, key: string, post: Post): Promise<WalletToken[]> {
+async function alchemyTokens(chain: EvmChain, address: string, key: string, post: Post): Promise<IndexedToken[]> {
   type Row = { tokenAddress?: string | null; tokenBalance?: string; tokenMetadata?: { symbol?: string | null; decimals?: number | null; name?: string | null }; tokenPrices?: Array<{ currency?: string; value?: string }> };
-  const tokens: WalletToken[] = [];
+  const tokens: IndexedToken[] = [];
   let pageKey: string | undefined;
   for (let page = 0; page < 6; page++) {
     const body = (await post(`https://api.g.alchemy.com/data/v1/${key}/assets/tokens/by-address`, {
@@ -221,12 +272,12 @@ async function alchemyTokens(chain: EvmChain, address: string, key: string, post
         ...(native ? {} : { tokenAddress: t.tokenAddress!.toLowerCase() }),
         symbol: symbol.slice(0, 24), name: native ? chain.coinName : String(t.tokenMetadata?.name ?? symbol).slice(0, 80), quantity, verified: true, suspectedSpam: false,
       }, price);
-      if ((token.valueUsd ?? 0) >= MIN_TOKEN_USD) tokens.push(token);
+      if ((token.valueUsd ?? 0) >= MIN_TOKEN_USD) tokens.push(native ? { token, native: true } : { token, decimals });
     }
     pageKey = body.data.pageKey ?? undefined;
     if (!pageKey) break;
   }
-  return tokens.sort((a, b) => (b.valueUsd ?? 0) - (a.valueUsd ?? 0)).slice(0, MAX_TOKENS_PER_CHAIN);
+  return tokens.sort((a, b) => (b.token.valueUsd ?? 0) - (a.token.valueUsd ?? 0));
 }
 
 /** Optional server keys that fill in what a public explorer won't serve. */
