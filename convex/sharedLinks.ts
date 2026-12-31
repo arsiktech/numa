@@ -6,6 +6,7 @@ import { requireEditor, requireMember } from "./lib/access";
 import { internalMutationBy, mutation } from "./lib/functions";
 import { type Post } from "./lib/portalSource";
 import { fetchShared, planRecords, sharedBalancesUrl, type HeldRecord, type SharedReading } from "./lib/sharedBalances";
+import { sharedSyncEnabled } from "./lib/sharedSyncFlag";
 
 /**
  * Copies one Numa Shared household into this space: one record per counterparty, read on a schedule.
@@ -18,6 +19,7 @@ const SCHEDULED_BATCH = 25;
 const HOUSEHOLD = /^[A-Za-z0-9_-]{8,80}$/;
 const TOKEN = /^nspro_[A-Za-z0-9_-]{40,80}$/;
 const bad = (message: string) => { throw new ConvexError({ code: "INVALID_SHARED_LINK", message }); };
+const disabled = () => { throw new ConvexError({ code: "SHARED_SYNC_DISABLED", message: "Numa Shared sync is off" }); };
 
 const post: Post = async (url, headers, body) => {
   const response = await fetch(url, { method: "POST", headers, body, redirect: "manual", signal: AbortSignal.timeout(TIMEOUT_MS) });
@@ -29,6 +31,12 @@ type SyncMark = NonNullable<Doc<"liabilities">["sharedSync"]>;
 function mark(row: { sharedSync?: SyncMark }, householdId: string): string | undefined {
   return row.sharedSync?.householdId === householdId ? row.sharedSync.unitId : undefined;
 }
+
+/** Whether this deployment is allowed to copy Numa Shared balances. Off unless the flag is 1. */
+export const syncEnabled = query({
+  args: {},
+  handler: async () => sharedSyncEnabled(),
+});
 
 /** The space's Numa Shared links, without the key. */
 export const listForPortfolio = query({
@@ -48,6 +56,7 @@ export const connect = mutation({
   args: { portfolioId: v.id("portfolios"), householdId: v.string(), token: v.string() },
   handler: async (ctx, { portfolioId, householdId, token }) => {
     const { userId } = await requireEditor(ctx, portfolioId);
+    if (!sharedSyncEnabled()) disabled();
     const household = householdId.trim();
     const key = token.trim();
     if (!HOUSEHOLD.test(household)) bad("Paste the household id from Numa Shared");
@@ -80,6 +89,7 @@ export const syncNow = mutation({
     const row = await ctx.db.get(id);
     if (!row) throw new ConvexError({ code: "NOT_FOUND", message: "Link not found" });
     await requireEditor(ctx, row.portfolioId);
+    if (!sharedSyncEnabled()) disabled();
     await ctx.scheduler.runAfter(0, internal.sharedLinks.syncOne, { linkId: id });
     return null;
   },
@@ -174,6 +184,7 @@ async function readOne(target: Target): Promise<SharedReading> {
 export const syncOne = internalAction({
   args: { linkId: v.id("sharedLinks") },
   handler: async (ctx, { linkId }): Promise<boolean> => {
+    if (!sharedSyncEnabled()) return false;
     const row: Target | null = await ctx.runQuery(internal.sharedLinks.target, { linkId });
     if (!row) return false;
     const reading = await readOne(row);
@@ -185,6 +196,7 @@ export const syncOne = internalAction({
 export const refreshDue = internalAction({
   args: {},
   handler: async (ctx): Promise<number> => {
+    if (!sharedSyncEnabled()) return 0;
     const targets: Target[] = await ctx.runQuery(internal.sharedLinks.due, { now: Date.now() });
     let saved = 0;
     for (const target of targets) {

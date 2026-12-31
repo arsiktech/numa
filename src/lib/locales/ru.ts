@@ -562,6 +562,7 @@ const ru: LocaleDict = {
   "settings.sharedSync": "Обновить сейчас",
   "settings.sharedDisconnect": "Отключить",
   "settings.sharedStale": "Последнее чтение не удалось. Сохранённая сумма не меняется.",
+  "settings.sharedOff": "Синхронизация общих балансов на этом сервере выключена.",
   "settings.sharedEmpty": "Хозяйство ещё не подключено."
 };
 
