@@ -480,5 +480,70 @@ describe("on-chain verification of ERC-20 token balances", () => {
     expect(conflictSnap.tokens).toEqual([]);
     expect(conflictSnap.tokenFailedChains).toContain("optimism");
     expect(conflictSnap.partial).toBe(true);
+
+    // Equal-price duplicates with conflicting symbols/names and Alchemy rows with an absent contract address also fail cleanly.
+    const labelConflictSnap = await fetchPublicWallet(
+      EVM,
+      "evm",
+      fake({
+        [`https://explorer.optimism.io/api/v2/addresses/${EVM}/tokens`]: { items: [
+          { value: "250000000", token: { address_hash: CONFLICT, symbol: "USDC", name: "USD Coin", decimals: "6", exchange_rate: "1", reputation: "ok" } },
+          { value: "250000000", token: { address_hash: CONFLICT, symbol: "WEETH", name: "Wrapped eETH", decimals: "6", exchange_rate: "1", reputation: "ok" } },
+        ] },
+        ...baseRoutes,
+      }),
+      1000,
+      chainRpc({ [CONFLICT]: 250_000_000n }, { decimals: { [CONFLICT]: 6n } }),
+    );
+    expect(labelConflictSnap.tokens).toEqual([]);
+    expect(labelConflictSnap.tokenFailedChains).toContain("optimism");
+    expect(labelConflictSnap.partial).toBe(true);
+
+    const alchemyNoAddr = await fetchPublicWallet(
+      EVM,
+      "evm",
+      fake({ "https://explorer.optimism.io/": new Error("HTTP 403"), ...baseRoutes }),
+      1000,
+      chainRpc({}, {}),
+      async (url, body) => {
+        if (url.includes("morpho")) return { data: { ethereum: null, base: null, arbitrum: null, optimism: null, polygon: null }, errors: ["ethereum", "base", "arbitrum", "optimism", "polygon"].map((c) => ({ path: [c], status: "NOT_FOUND" })) };
+        const net = (body as { addresses: Array<{ networks: string[] }> }).addresses[0].networks[0];
+        if (net !== "opt-mainnet") return { data: { pageKey: null, tokens: [] } };
+        return { data: { pageKey: null, tokens: [
+          { tokenAddress: null, tokenBalance: "0xee6b280", tokenMetadata: { symbol: "USDC", decimals: 6, name: "USD Coin" }, tokenPrices: [{ currency: "usd", value: "1" }] },
+        ] } };
+      },
+      { alchemyKey: "free-key" },
+    );
+    expect(alchemyNoAddr.tokens).toEqual([]);
+    expect(alchemyNoAddr.tokenFailedChains).toContain("optimism");
+    expect(alchemyNoAddr.partial).toBe(true);
+  });
+
+  it("keeps fresh native ETH even when every EVM chain's RPC fails at once", async () => {
+    const erc20 = { items: [{ value: "2000320999999999488", token: { address_hash: STALE, symbol: "WEETH", name: "Wrapped eETH", decimals: "18", exchange_rate: "1811.41", reputation: "ok" } }] };
+    const get = fake({
+      [`https://eth.blockscout.com/api/v2/addresses/${EVM}/tokens`]: erc20,
+      [`https://eth.blockscout.com/api/v2/addresses/${EVM}`]: { coin_balance: "0", exchange_rate: "2500" },
+      [`https://base.blockscout.com/api/v2/addresses/${EVM}/tokens`]: erc20,
+      [`https://base.blockscout.com/api/v2/addresses/${EVM}`]: { coin_balance: "0", exchange_rate: "2500" },
+      [`https://arbitrum.blockscout.com/api/v2/addresses/${EVM}/tokens`]: erc20,
+      [`https://arbitrum.blockscout.com/api/v2/addresses/${EVM}`]: { coin_balance: "0", exchange_rate: "2500" },
+      [`https://explorer.optimism.io/api/v2/addresses/${EVM}/tokens`]: erc20,
+      [`https://explorer.optimism.io/api/v2/addresses/${EVM}`]: { coin_balance: "1000000000000000000", exchange_rate: "2500" },
+      [`https://polygon.blockscout.com/api/v2/addresses/${EVM}/tokens`]: erc20,
+      [`https://polygon.blockscout.com/api/v2/addresses/${EVM}`]: { coin_balance: "0", exchange_rate: "1" },
+      "https://api.fluid.instadapp.io/": { data: [] },
+    });
+    const allRpcDown: Call = async () => { throw new Error("all rpcs down"); };
+    const s = await fetchPublicWallet(EVM, "evm", get, 1000, allRpcDown);
+    expect(s.tokens.map((t) => [t.chain, t.symbol, t.valueUsd])).toEqual([["optimism", "ETH", 2500]]);
+    expect(s.tokenValueUsd).toBe(2500);
+    expect(s.totalValueUsd).toBe(2500);
+    expect(s.chains).toEqual(["ethereum", "base", "arbitrum", "optimism", "polygon"]);
+    expect(s.tokenFailedChains).toEqual(["ethereum", "base", "arbitrum", "optimism", "polygon"]);
+    expect(s.defiFailedChains).toEqual(["ethereum", "base", "arbitrum", "optimism", "polygon"]);
+    expect(s.failedChains).toEqual(["ethereum", "base", "arbitrum", "optimism", "polygon"]);
+    expect(s.partial).toBe(true);
   });
 });

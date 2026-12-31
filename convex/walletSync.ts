@@ -8,7 +8,7 @@ import { cryptoWalletSnapshotValidator } from "./lib/cryptoValidators";
 import type { Post } from "./lib/defiPositions";
 import { BLOCKSCOUT_PRO } from "./lib/evm";
 import { readingRows, type Refs } from "./lib/defiEarnings";
-import { fetchPublicWallet, shouldKeepPreviousSnapshot, type Call, type Get } from "./lib/publicWallets";
+import { fetchPublicWallet, type Call, type Get } from "./lib/publicWallets";
 
 /**
  * Keeps tracked public wallets current from free public explorers (and Blockscout PRO or Alchemy, when a key is set). Nothing here moves money
@@ -104,12 +104,6 @@ export const saveSnapshot = internalMutationBy("Wallet sync")({
     const wallet = await ctx.db.get(walletId);
     // A wallet removed meanwhile stays removed, and a slower request never overwrites a newer one.
     if (!wallet || (wallet.snapshot && wallet.snapshot.updatedAt > snapshot.updatedAt)) return false;
-    if (wallet.snapshot && shouldKeepPreviousSnapshot(wallet.snapshot, snapshot)) {
-      if (!wallet.snapshot.partial) {
-        await ctx.db.patch(walletId, { snapshot: { ...wallet.snapshot, partial: true }, updatedAt: Date.now() });
-      }
-      return false;
-    }
     await ctx.db.patch(walletId, { snapshot, updatedAt: Date.now() });
     // The day's reading for earnings. A coin missing from one reading (a chain that failed) only skips that
     // day for it, so a partial read still counts, but never replaces a complete one from the same day.

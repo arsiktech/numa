@@ -186,7 +186,7 @@ async function evmChain(chain: EvmChain, address: string, get: Get): Promise<Ind
  * and `decimals()` on the chain in one Multicall3 request, keyed by chain + contract + holder.
  * Explorers and token indexers can keep stale balances or wrong decimals; the chain is the authority.
  * An invalid/unreadable `decimals()`, reverting/short `balanceOf()`, malformed contract address, or
- * conflicting duplicate price marks the chain failed rather than guessing from explorer metadata.
+ * conflicting duplicate metadata marks the chain failed rather than guessing from explorer metadata.
  */
 async function verifyErc20Balances(
   chain: EvmChain,
@@ -216,7 +216,10 @@ async function verifyErc20Balances(
       byContract.set(key, { item, conflict: false });
     } else if (
       item.token.verified === existing.item.token.verified &&
-      (item.token.priceUsd !== existing.item.token.priceUsd || (!call && (item.indexerDecimals !== existing.item.indexerDecimals || item.rawValue !== existing.item.rawValue)))
+      (item.token.priceUsd !== existing.item.token.priceUsd ||
+        item.token.symbol.toUpperCase() !== existing.item.token.symbol.toUpperCase() ||
+        item.token.name !== existing.item.token.name ||
+        (!call && (item.indexerDecimals !== existing.item.indexerDecimals || item.rawValue !== existing.item.rawValue)))
     ) {
       existing.conflict = true;
     }
@@ -291,7 +294,7 @@ async function evmTokens(chain: EvmChain, address: string, get: Get, call?: Call
     }
     if (!indexed) {
       if (!call) throw error;
-      return { tokens: await fallbackTokens(chain, address, call, get), fallback: true, failed: false };
+      return { ...(await fallbackTokens(chain, address, call, get)), fallback: true };
     }
   }
   const checked = await verifyErc20Balances(chain, address, indexed.items, call, indexed.nativeFirst);
@@ -309,7 +312,7 @@ async function alchemyTokens(chain: EvmChain, address: string, key: string, post
     })) as { data?: { tokens?: Row[]; pageKey?: string | null } };
     if (!Array.isArray(body?.data?.tokens)) throw new Error("bad response");
     for (const t of body.data.tokens) {
-      const native = !t.tokenAddress;
+      const native = t.tokenAddress === null && (!t.tokenMetadata?.symbol || t.tokenMetadata.symbol.toUpperCase() === chain.coin);
       const symbol = native ? chain.coin : t.tokenMetadata?.symbol;
       const price = num(t.tokenPrices?.find((p) => p.currency === "usd")?.value);
       if (!symbol || price === undefined || !/^0x[0-9a-f]+$/i.test(t.tokenBalance ?? "")) continue; // Unpriced: almost always spam.
@@ -326,11 +329,12 @@ async function alchemyTokens(chain: EvmChain, address: string, key: string, post
       }
       const d = t.tokenMetadata?.decimals;
       const indexerDecimals = typeof d === "number" && Number.isInteger(d) && d >= 0 && d <= 36 ? d : undefined;
+      const addr = typeof t.tokenAddress === "string" && t.tokenAddress ? t.tokenAddress.toLowerCase() : undefined;
       // Keep ERC-20s even when Alchemy omits decimals; on-chain balanceOf() and decimals() decide the real value.
       tokens.push({
         token: {
-          id: `${chain.id}:${t.tokenAddress!.toLowerCase()}`, chain: chain.id, chainName: chain.name,
-          tokenAddress: t.tokenAddress!.toLowerCase(), symbol: symbol.slice(0, 24),
+          id: `${chain.id}:${addr ?? symbol.toLowerCase()}`, chain: chain.id, chainName: chain.name,
+          tokenAddress: addr, symbol: symbol.slice(0, 24),
           name: String(t.tokenMetadata?.name ?? symbol).slice(0, 80), quantity: "0", priceUsd: price,
           verified: true, suspectedSpam: false,
         },
@@ -375,12 +379,14 @@ export async function fetchPublicWallet(address: string, addressType: "bitcoin" 
   ]);
   let tokens: WalletToken[] = [];
   const defiPositions: DefiPosition[] = [];
+  const tokenChecked = new Set<string>();
   const tokenFailedChains: string[] = [];
   const tokenFallbackChains: string[] = [];
   const defiFailed = new Set<string>();
   const drafts: Draft[] = [];
   tokenResults.forEach((r, i) => {
     if (r.status === "rejected") { tokenFailedChains.push(tokenJobs[i].id); return; }
+    tokenChecked.add(tokenJobs[i].id);
     tokens.push(...r.value.tokens);
     if (r.value.fallback) tokenFallbackChains.push(tokenJobs[i].id);
     if (r.value.failed) tokenFailedChains.push(tokenJobs[i].id);
@@ -408,7 +414,7 @@ export async function fetchPublicWallet(address: string, addressType: "bitcoin" 
   const inDefi = new Set(defiPositions.filter((p) => p.positionAddress).map((p) => `${p.chain}:${p.positionAddress}`));
   tokens = tokens.filter((t) => !t.tokenAddress || !inDefi.has(`${t.chain}:${t.tokenAddress}`));
   const ids: string[] = tokenJobs.map((job) => job.id);
-  const chains = ids.filter((id) => !tokenFailedChains.includes(id) || (defiJobs.length > 0 && !defiFailedChains.includes(id)));
+  const chains = ids.filter((id) => tokenChecked.has(id) || (defiJobs.length > 0 && !defiFailedChains.includes(id)));
   const failedChains = ids.filter((id) => tokenFailedChains.includes(id) || defiFailedChains.includes(id));
   if (!chains.length) throw new Error("No chain could be checked");
   const tokenValueUsd = round(tokens.reduce((sum, t) => sum + (t.valueUsd ?? 0), 0));
@@ -420,20 +426,4 @@ export async function fetchPublicWallet(address: string, addressType: "bitcoin" 
     tokens, defiPositions, chains, failedChains, tokenFailedChains, tokenFallbackChains, defiFailedChains, tokensFetchedAt: now, defiFetchedAt: defiJobs.length ? now : undefined, updatedAt: now,
     partial: failedChains.length > 0 || tokenFallbackChains.length > 0 || unpriced,
   };
-}
-
-/**
- * True when an incoming public snapshot failed on-chain token verification on any chain or
- * regressed a previously full chain onto the fixed fallback list. In that case `saveSnapshot`
- * keeps the wallet's previous coherent snapshot whole (marking it `partial: true`) rather than
- * mixing rows from different reads, dropping holdings, or fabricating daily earnings.
- */
-export function shouldKeepPreviousSnapshot(
-  previous: { tokenFallbackChains?: string[] },
-  next: { provider: "moralis" | "public"; tokenFailedChains?: string[]; tokenFallbackChains?: string[] },
-): boolean {
-  if (next.provider !== "public") return false;
-  if ((next.tokenFailedChains?.length ?? 0) > 0) return true;
-  const prevFallback = new Set(previous.tokenFallbackChains ?? []);
-  return (next.tokenFallbackChains ?? []).some((chain) => !prevFallback.has(chain));
 }

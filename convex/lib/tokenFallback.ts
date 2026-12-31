@@ -49,26 +49,41 @@ const MIN_TOKEN_USD = 1;
 const round = (n: number) => Math.round(n * 100) / 100;
 type Chain = { id: string; name: string; rpc: string; coin: string; coinName: string };
 
-/** The native coin and the listed tokens this address holds on one chain, priced. */
-export async function fallbackTokens(chain: Chain, owner: string, call: Call, get: Get): Promise<WalletToken[]> {
+/** The native coin and the listed tokens this address holds on one chain, verified on-chain with decimals() and priced. */
+export async function fallbackTokens(chain: Chain, owner: string, call: Call, get: Get): Promise<{ tokens: WalletToken[]; failed: boolean }> {
   const listed = Object.values(FALLBACK_TOKENS[chain.id] ?? {});
   const results = await multicall(call, chain.rpc, [
     { to: MULTICALL, data: "0x4d2301cc" + pad(owner) }, // getEthBalance
-    ...listed.map((token) => ({ to: token, data: "0x70a08231" + pad(owner) })),
+    ...listed.flatMap((token) => [
+      { to: token, data: "0x70a08231" + pad(owner) }, // balanceOf
+      { to: token, data: "0x313ce567" }, // decimals
+    ]),
   ]);
-  if (firstWord(results[0]) === null) throw new Error("bad response");
-  const held = [NATIVE, ...listed].map((token, i) => ({ token, raw: firstWord(results[i]) ?? 0n })).filter((x) => x.raw > 0n);
-  if (!held.length) return [];
+  if (results.length !== 1 + listed.length * 2) throw new Error("bad response");
+  const nativeRaw = firstWord(results[0]);
+  if (nativeRaw === null) throw new Error("bad response");
+  let failed = false;
+  const held: Array<{ token: string; raw: bigint; decimals: number }> = [];
+  if (nativeRaw > 0n) held.push({ token: NATIVE, raw: nativeRaw, decimals: 18 });
+  for (let i = 0; i < listed.length; i++) {
+    const raw = firstWord(results[1 + i * 2]);
+    if (raw === null) { failed = true; continue; }
+    if (raw === 0n) continue;
+    const dec = firstWord(results[1 + i * 2 + 1]);
+    if (dec === null || dec > 36n) { failed = true; continue; }
+    held.push({ token: listed[i], raw, decimals: Number(dec) });
+  }
+  if (!held.length) return { tokens: [], failed };
   const body = (await get(`https://coins.llama.fi/prices/current/${held.map((h) => `${chain.id}:${h.token.toLowerCase()}`).join(",")}`)) as { coins?: Record<string, { price?: number; decimals?: number; symbol?: string }> };
   if (!body?.coins || typeof body.coins !== "object") throw new Error("bad response");
   const out: WalletToken[] = [];
   for (const h of held) {
     const p = body.coins[`${chain.id}:${h.token.toLowerCase()}`];
-    if (!p || typeof p.price !== "number" || typeof p.decimals !== "number") continue;
+    if (!p || typeof p.price !== "number" || !Number.isFinite(p.price) || p.price <= 0) continue;
     const native = h.token === NATIVE;
-    const quantity = formatUnits(h.raw.toString(), p.decimals);
+    const quantity = formatUnits(h.raw.toString(), h.decimals);
     const valueUsd = round(Number(quantity) * p.price);
-    if (valueUsd < MIN_TOKEN_USD) continue;
+    if (!Number.isFinite(valueUsd) || valueUsd < MIN_TOKEN_USD) continue;
     out.push({
       id: native ? `${chain.id}:native` : `${chain.id}:${h.token.toLowerCase()}`, chain: chain.id, chainName: chain.name,
       ...(native ? {} : { tokenAddress: h.token.toLowerCase() }),
@@ -76,5 +91,5 @@ export async function fallbackTokens(chain: Chain, owner: string, call: Call, ge
       quantity, priceUsd: p.price, valueUsd, verified: true, suspectedSpam: false,
     });
   }
-  return out.sort((a, b) => (b.valueUsd ?? 0) - (a.valueUsd ?? 0));
+  return { tokens: out.sort((a, b) => (b.valueUsd ?? 0) - (a.valueUsd ?? 0)), failed };
 }

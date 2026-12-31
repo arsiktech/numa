@@ -132,14 +132,51 @@ describe("tokens without the explorer", () => {
     const usdc = FALLBACK_TOKENS.base.USDC.toLowerCase();
     const call: Call = async (_rpc, to, data) => {
       expect(to).toBe(MULTICALL);
-      return multicallAnswer(data, (t, d) => (d.startsWith("0x4d2301cc") ? ret(5n * 10n ** 17n) : t === usdc ? ret(250_000_000) : ret(1)));
+      return multicallAnswer(data, (t, d) => (d.startsWith("0x4d2301cc") ? ret(5n * 10n ** 17n) : d === "0x313ce567" ? ret(t === usdc ? 6 : 18) : t === usdc ? ret(250_000_000) : ret(1)));
     };
     const get: Get = async (url) => {
       expect(url.split(",").length).toBe(Object.keys(FALLBACK_TOKENS.base).length + 1);
       return { coins: { "base:0x0000000000000000000000000000000000000000": { price: 2000, decimals: 18, symbol: "ETH" }, [`base:${usdc}`]: { price: 1, decimals: 6, symbol: "USDC" } } };
     };
-    const tokens = await fallbackTokens(BASE, OWNER, call, get);
+    const { tokens, failed } = await fallbackTokens(BASE, OWNER, call, get);
+    expect(failed).toBe(false);
     expect(tokens.map((t) => [t.symbol, t.quantity, t.valueUsd])).toEqual([["ETH", "0.5", 1000], ["USDC", "250", 250]]);
+  });
+
+  it("drops a fallback token whose balanceOf reverts or whose on-chain decimals() is invalid and marks the chain failed", async () => {
+    const usdc = FALLBACK_TOKENS.base.USDC.toLowerCase();
+    const weth = FALLBACK_TOKENS.base.WETH.toLowerCase();
+    const revertingCall: Call = async (_rpc, to, data) => {
+      expect(to).toBe(MULTICALL);
+      return multicallAnswer(data, (t, d) => {
+        if (d.startsWith("0x4d2301cc")) return ret(10n ** 18n);
+        if (d.startsWith("0x70a08231")) return t === usdc ? null : t === weth ? ret(5n * 10n ** 17n) : ret(0);
+        if (d === "0x313ce567") return t === weth ? ret(18) : ret(6);
+        return null;
+      });
+    };
+    const get: Get = async () => ({
+      coins: {
+        "base:0x0000000000000000000000000000000000000000": { price: 2500, decimals: 18, symbol: "ETH" },
+        [`base:${weth}`]: { price: 2500, decimals: 6, symbol: "WETH" }, // Wrong DefiLlama decimals must be ignored in favor of on-chain 18.
+      },
+    });
+    const reverted = await fallbackTokens(BASE, OWNER, revertingCall, get);
+    expect(reverted.failed).toBe(true);
+    expect(reverted.tokens.map((t) => [t.symbol, t.quantity, t.valueUsd])).toEqual([["ETH", "1", 2500], ["WETH", "0.5", 1250]]);
+
+    const badDecimalsCall: Call = async (_rpc, to, data) => {
+      expect(to).toBe(MULTICALL);
+      return multicallAnswer(data, (t, d) => {
+        if (d.startsWith("0x4d2301cc")) return ret(10n ** 18n);
+        if (d.startsWith("0x70a08231")) return t === usdc ? ret(250_000_000) : ret(0);
+        if (d === "0x313ce567") return t === usdc ? ret(256) : ret(18);
+        return null;
+      });
+    };
+    const badDec = await fallbackTokens(BASE, OWNER, badDecimalsCall, get);
+    expect(badDec.failed).toBe(true);
+    expect(badDec.tokens.map((t) => [t.symbol, t.quantity, t.valueUsd])).toEqual([["ETH", "1", 2500]]);
   });
 
   it("falls back per chain when the explorer is down, and says which chains", async () => {
