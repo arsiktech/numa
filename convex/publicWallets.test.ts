@@ -69,17 +69,31 @@ describe("fetchPublicWallet", () => {
   });
 
   it("adds native coins and priced tokens per chain and lists chains it couldn't reach", async () => {
+    const usdc = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48";
+    const dust = "0x9999999999999999999999999999999999999999";
+    const call: Call = async (rpc, to, data) => {
+      if (rpc.includes("ethereum") && to === MULTICALL) {
+        return multicallAnswer(data, (t, d) => {
+          if (d.startsWith("0x70a08231")) return t === usdc ? ret(6_017_015_879n) : t === dust ? ret(1n) : ret(0n);
+          if (d === "0x313ce567") return t === usdc ? ret(6n) : ret(18n);
+          return null;
+        });
+      }
+      if (rpc.includes("base") || rpc.includes("arbitrum") || rpc.includes("polygon")) throw new Error("rpc down");
+      return "0x" + word(0n).repeat(6);
+    };
     const s = await fetchPublicWallet(EVM, "evm", fake({
       [`https://eth.blockscout.com/api/v2/addresses/${EVM}/tokens`]: { items: [
-        { value: "6017015879", token: { address_hash: "0xA0b8", symbol: "USDC", name: "USDC", decimals: "6", exchange_rate: "1", reputation: "ok" } },
+        { value: "6017015879", token: { address_hash: usdc, symbol: "USDC", name: "USDC", decimals: "6", exchange_rate: "1", reputation: "ok" } },
         { value: "999", token: { address_hash: "0xspam", symbol: "FREE", name: "Claim now", decimals: "0", exchange_rate: null, reputation: "ok" } },
         { value: "5000000000000000000", token: { address_hash: "0xscam", symbol: "SCAM", decimals: "18", exchange_rate: "100", reputation: "scam" } },
-        { value: "1", token: { address_hash: "0xdust", symbol: "DUST", decimals: "18", exchange_rate: "0.5", reputation: "ok" } },
+        { value: "1", token: { address_hash: dust, symbol: "DUST", decimals: "18", exchange_rate: "0.5", reputation: "ok" } },
       ] },
       [`https://eth.blockscout.com/api/v2/addresses/${EVM}`]: { coin_balance: "2000000000000000000", exchange_rate: "2500" },
       [`https://explorer.optimism.io/api/v2/addresses/${EVM}/tokens`]: { items: [] },
       [`https://explorer.optimism.io/api/v2/addresses/${EVM}`]: { coin_balance: "0", exchange_rate: "2500" },
-    }), 1000);
+      "https://api.fluid.instadapp.io/": { data: [] },
+    }), 1000, call);
     expect(s.tokens.map((t) => [t.chain, t.symbol, t.quantity, t.valueUsd])).toEqual([
       ["ethereum", "ETH", "2", 5000],
       ["ethereum", "USDC", "6017.015879", 6017.02],
@@ -90,35 +104,52 @@ describe("fetchPublicWallet", () => {
   });
 
   it("asks Blockscout PRO by chain id when a public explorer turns it away, and only when a key is set", async () => {
+    const usdc = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
     const routes = {
       [`https://base.blockscout.com/`]: new Error("HTTP 403"),
       [`https://api.blockscout.com/8453/api/v2/addresses/${EVM}/tokens`]: { items: [
-        { value: "2500000000", token: { address_hash: "0x8335", symbol: "USDC", name: "USDC", decimals: "6", exchange_rate: "1", reputation: "ok" } },
+        { value: "2500000000", token: { address_hash: usdc, symbol: "USDC", name: "USDC", decimals: "6", exchange_rate: "1", reputation: "ok" } },
       ] },
       [`https://api.blockscout.com/8453/api/v2/addresses/${EVM}`]: { coin_balance: "0", exchange_rate: "2500" },
+      "https://api.fluid.instadapp.io/": { data: [] },
     };
-    const withKey = await fetchPublicWallet(EVM, "evm", fake(routes), 1000, undefined, undefined, { blockscoutPro: true });
+    const baseOnlyCall: Call = async (rpc, to, data) => {
+      if (rpc.includes("base") && to === MULTICALL) return multicallAnswer(data, (t, d) => (t === usdc ? (d.startsWith("0x70a08231") ? ret(2_500_000_000n) : d === "0x313ce567" ? ret(6n) : null) : null));
+      if (rpc.includes("base")) return "0x" + word(0n).repeat(6);
+      throw new Error("rpc down");
+    };
+    const withKey = await fetchPublicWallet(EVM, "evm", fake(routes), 1000, baseOnlyCall, undefined, { blockscoutPro: true });
     expect(withKey.tokens.map((t) => [t.chain, t.symbol, t.valueUsd])).toEqual([["base", "USDC", 2500]]);
     expect(withKey.chains).toEqual(["base"]);
-    const without = await fetchPublicWallet(EVM, "evm", fake({ ...routes, [`https://eth.blockscout.com/api/v2/addresses/${EVM}`]: { coin_balance: "0", exchange_rate: "2500" }, [`https://eth.blockscout.com/api/v2/addresses/${EVM}/tokens`]: { items: [] } }), 1000);
+    const ethOnlyCall: Call = async (rpc) => {
+      if (rpc.includes("ethereum")) return "0x" + word(0n).repeat(6);
+      throw new Error("rpc down");
+    };
+    const without = await fetchPublicWallet(EVM, "evm", fake({ ...routes, [`https://eth.blockscout.com/api/v2/addresses/${EVM}/tokens`]: { items: [] }, [`https://eth.blockscout.com/api/v2/addresses/${EVM}`]: { coin_balance: "0", exchange_rate: "2500" } }), 1000, ethOnlyCall);
     expect(without.chains).toEqual(["ethereum"]);
     expect(without.tokenFailedChains).toContain("base");
   });
 
   it("reads every priced token from Alchemy when the explorer refuses and the server has a free Alchemy key", async () => {
+    const cbbtc = "0xcbb7c0000ab88b473b1f5afd9ef808440eed33bf";
     const asked: unknown[] = [];
     const post = async (url: string, body: unknown) => {
+      if (url.includes("morpho")) return { data: { ethereum: null, base: null, arbitrum: null, optimism: null, polygon: null }, errors: ["ethereum", "base", "arbitrum", "optimism", "polygon"].map((c) => ({ path: [c], status: "NOT_FOUND" })) };
       expect(url).toBe("https://api.g.alchemy.com/data/v1/free-key/assets/tokens/by-address");
       asked.push(body);
       return { data: { pageKey: null, tokens: [
         { tokenAddress: null, tokenBalance: "0x0de0b6b3a7640000", tokenMetadata: { symbol: null, decimals: null }, tokenPrices: [{ currency: "usd", value: "2400" }] },
-        { tokenAddress: "0xCBB7", tokenBalance: "0x5f5e100", tokenMetadata: { symbol: "cbBTC", decimals: 8, name: "Coinbase Wrapped BTC" }, tokenPrices: [{ currency: "usd", value: "100000" }] },
+        { tokenAddress: cbbtc, tokenBalance: "0x5f5e100", tokenMetadata: { symbol: "cbBTC", decimals: 8, name: "Coinbase Wrapped BTC" }, tokenPrices: [{ currency: "usd", value: "100000" }] },
         { tokenAddress: "0xSPAM", tokenBalance: "0x10", tokenMetadata: { symbol: "FREE", decimals: 0 }, tokenPrices: [] },
         { tokenAddress: "0xA", tokenBalance: "0x5f5e100", tokenMetadata: { symbol: "aBasUSDC", decimals: 6, name: "Aave Base USDC" }, tokenPrices: [{ currency: "usd", value: "1" }] },
       ] } };
     };
-    const get = fake({ [`https://eth.blockscout.com/api/v2/addresses/${EVM}`]: { coin_balance: "0", exchange_rate: "2500" }, [`https://eth.blockscout.com/api/v2/addresses/${EVM}/tokens`]: { items: [] } });
-    const s = await fetchPublicWallet(EVM, "evm", get, 1000, undefined, post, { alchemyKey: "free-key" });
+    const call: Call = async (_rpc, to, data) => {
+      if (to === MULTICALL) return multicallAnswer(data, (t, d) => (t === cbbtc ? (d.startsWith("0x70a08231") ? ret(100_000_000n) : d === "0x313ce567" ? ret(8n) : null) : null));
+      return "0x" + word(0n).repeat(6);
+    };
+    const get = fake({ [`https://eth.blockscout.com/api/v2/addresses/${EVM}/tokens`]: { items: [] }, [`https://eth.blockscout.com/api/v2/addresses/${EVM}`]: { coin_balance: "0", exchange_rate: "2500" }, "https://api.fluid.instadapp.io/": { data: [] } });
+    const s = await fetchPublicWallet(EVM, "evm", get, 1000, call, post, { alchemyKey: "free-key" });
     expect(s.tokens.filter((t) => t.chain === "base").map((t) => [t.symbol, t.quantity, t.valueUsd])).toEqual([["cbBTC", "1", 100_000], ["ETH", "1", 2400]]);
     expect(s.tokenFailedChains).toEqual([]);
     expect(s.tokenFallbackChains).toEqual([]);
@@ -545,5 +576,206 @@ describe("on-chain verification of ERC-20 token balances", () => {
     expect(s.defiFailedChains).toEqual(["ethereum", "base", "arbitrum", "optimism", "polygon"]);
     expect(s.failedChains).toEqual(["ethereum", "base", "arbitrum", "optimism", "polygon"]);
     expect(s.partial).toBe(true);
+  });
+
+  it("keeps native ETH when explorer /tokens returns 503 with RPC down, when Alchemy page 2 fails, when >30 ERC-20s exceed the cap, or when native is unpriced", async () => {
+    const emptyOthers = {
+      [`https://eth.blockscout.com/api/v2/addresses/${EVM}/tokens`]: { items: [] },
+      [`https://eth.blockscout.com/api/v2/addresses/${EVM}`]: { coin_balance: "0", exchange_rate: "2500" },
+      [`https://base.blockscout.com/api/v2/addresses/${EVM}/tokens`]: { items: [] },
+      [`https://base.blockscout.com/api/v2/addresses/${EVM}`]: { coin_balance: "0", exchange_rate: "2500" },
+      [`https://arbitrum.blockscout.com/api/v2/addresses/${EVM}/tokens`]: { items: [] },
+      [`https://arbitrum.blockscout.com/api/v2/addresses/${EVM}`]: { coin_balance: "0", exchange_rate: "2500" },
+      [`https://polygon.blockscout.com/api/v2/addresses/${EVM}/tokens`]: { items: [] },
+      [`https://polygon.blockscout.com/api/v2/addresses/${EVM}`]: { coin_balance: "0", exchange_rate: "1" },
+      "https://api.fluid.instadapp.io/": { data: [] },
+    };
+
+    // 1. Blockscout /addresses succeeds with $2,500 ETH, /tokens returns 503, and Optimism RPC is down -> keep $2,500 ETH and mark Optimism failed.
+    const splitExplorer = await fetchPublicWallet(
+      EVM,
+      "evm",
+      fake({
+        [`https://explorer.optimism.io/api/v2/addresses/${EVM}/tokens`]: new Error("HTTP 503"),
+        [`https://explorer.optimism.io/api/v2/addresses/${EVM}`]: { coin_balance: "1000000000000000000", exchange_rate: "2500" },
+        ...emptyOthers,
+      }),
+      1000,
+      async (rpc) => {
+        if (rpc.includes("optimism")) throw new Error("rpc down");
+        return ZERO6;
+      },
+    );
+    expect(splitExplorer.tokens.map((t) => [t.chain, t.symbol, t.valueUsd])).toEqual([["optimism", "ETH", 2500]]);
+    expect(splitExplorer.chains).toContain("optimism");
+    expect(splitExplorer.tokenFailedChains).toContain("optimism");
+    expect(splitExplorer.partial).toBe(true);
+
+    // 2. Alchemy page 1 returns native ETH + verified token and page 2 fails -> keep page 1 native ETH and mark Optimism failed.
+    const alcPage2Fail = await fetchPublicWallet(
+      EVM,
+      "evm",
+      fake({ "https://explorer.optimism.io/": new Error("HTTP 403"), ...emptyOthers }),
+      1000,
+      chainRpc({ [LIVE]: 16_626n }, { decimals: { [LIVE]: 8n } }),
+      async (url, body) => {
+        if (url.includes("morpho")) return { data: { ethereum: null, base: null, arbitrum: null, optimism: null, polygon: null }, errors: ["ethereum", "base", "arbitrum", "optimism", "polygon"].map((c) => ({ path: [c], status: "NOT_FOUND" })) };
+        const req = body as { addresses: Array<{ networks: string[] }>; pageKey?: string };
+        if (req.addresses[0].networks[0] !== "opt-mainnet") return { data: { pageKey: null, tokens: [] } };
+        if (req.pageKey) throw new Error("HTTP 500");
+        return { data: { pageKey: "page-2", tokens: [
+          { tokenAddress: null, tokenBalance: "0x0de0b6b3a7640000", tokenMetadata: { symbol: null, decimals: null }, tokenPrices: [{ currency: "usd", value: "2500" }] },
+          { tokenAddress: LIVE, tokenBalance: "0x40f2", tokenMetadata: { symbol: "WBTC", decimals: 8, name: "Wrapped BTC" }, tokenPrices: [{ currency: "usd", value: "90000" }] },
+        ] } };
+      },
+      { alchemyKey: "free-key" },
+    );
+    expect(alcPage2Fail.tokens.map((t) => [t.symbol, t.valueUsd])).toEqual([["ETH", 2500], ["WBTC", 14.96]]);
+    expect(alcPage2Fail.tokenFailedChains).toContain("optimism");
+    expect(alcPage2Fail.partial).toBe(true);
+
+    // 3. Alchemy with 32 higher-value ERC-20s ($10,000 each) + native ETH ($2,500) -> native ETH is NOT evicted by the 30-token cap.
+    const manyContracts = Array.from({ length: 32 }, (_, i) => `0x${(i + 0x100).toString(16).padStart(40, "0")}`);
+    const manyBalances = Object.fromEntries(manyContracts.map((a) => [a, 10_000_000_000n]));
+    const manyDecimals = Object.fromEntries(manyContracts.map((a) => [a, 6n]));
+    const alcMany = await fetchPublicWallet(
+      EVM,
+      "evm",
+      fake({ "https://explorer.optimism.io/": new Error("HTTP 403"), ...emptyOthers }),
+      1000,
+      chainRpc(manyBalances, { decimals: manyDecimals }),
+      async (url, body) => {
+        if (url.includes("morpho")) return { data: { ethereum: null, base: null, arbitrum: null, optimism: null, polygon: null }, errors: ["ethereum", "base", "arbitrum", "optimism", "polygon"].map((c) => ({ path: [c], status: "NOT_FOUND" })) };
+        const req = body as { addresses: Array<{ networks: string[] }> };
+        if (req.addresses[0].networks[0] !== "opt-mainnet") return { data: { pageKey: null, tokens: [] } };
+        return { data: { pageKey: null, tokens: [
+          { tokenAddress: null, tokenBalance: "0x0de0b6b3a7640000", tokenMetadata: { symbol: null, decimals: null }, tokenPrices: [{ currency: "usd", value: "2500" }] },
+          ...manyContracts.map((addr, idx) => ({
+            tokenAddress: addr, tokenBalance: "0x2540be400", tokenMetadata: { symbol: `T${idx}`, decimals: 6, name: `Token ${idx}` }, tokenPrices: [{ currency: "usd", value: "1" }],
+          })),
+        ] } };
+      },
+      { alchemyKey: "free-key" },
+    );
+    expect(alcMany.tokens.filter((t) => t.chain === "optimism")).toHaveLength(31);
+    expect(alcMany.tokens).toContainEqual(expect.objectContaining({ id: "optimism:native", symbol: "ETH", valueUsd: 2500 }));
+    expect(alcMany.partial).toBe(false);
+
+    // 4. Unpriced native ETH on Alchemy is kept (never silently dropped) and marks wallet partial.
+    const alcUnpricedNative = await fetchPublicWallet(
+      EVM,
+      "evm",
+      fake({ "https://explorer.optimism.io/": new Error("HTTP 403"), ...emptyOthers }),
+      1000,
+      chainRpc({}, {}),
+      async (url, body) => {
+        if (url.includes("morpho")) return { data: { ethereum: null, base: null, arbitrum: null, optimism: null, polygon: null }, errors: ["ethereum", "base", "arbitrum", "optimism", "polygon"].map((c) => ({ path: [c], status: "NOT_FOUND" })) };
+        const req = body as { addresses: Array<{ networks: string[] }> };
+        if (req.addresses[0].networks[0] !== "opt-mainnet") return { data: { pageKey: null, tokens: [] } };
+        return { data: { pageKey: null, tokens: [
+          { tokenAddress: null, tokenBalance: "0x0de0b6b3a7640000", tokenMetadata: { symbol: null, decimals: null }, tokenPrices: [] },
+        ] } };
+      },
+      { alchemyKey: "free-key" },
+    );
+    expect(alcUnpricedNative.tokens).toEqual([expect.objectContaining({ id: "optimism:native", symbol: "ETH", quantity: "1" })]);
+    expect(alcUnpricedNative.tokens[0].valueUsd).toBeUndefined();
+    expect(alcUnpricedNative.partial).toBe(true);
+  });
+
+  it("flags cross-reputation duplicate conflicts, malformed explorer payloads/rows, zero-balance unreadable decimals(), and fails closed without RPC", async () => {
+    const CONFLICT = "0x8888888888888888888888888888888888888888";
+    const emptyOthers = {
+      [`https://eth.blockscout.com/api/v2/addresses/${EVM}/tokens`]: { items: [] },
+      [`https://eth.blockscout.com/api/v2/addresses/${EVM}`]: { coin_balance: "0", exchange_rate: "2500" },
+      [`https://base.blockscout.com/api/v2/addresses/${EVM}/tokens`]: { items: [] },
+      [`https://base.blockscout.com/api/v2/addresses/${EVM}`]: { coin_balance: "0", exchange_rate: "2500" },
+      [`https://arbitrum.blockscout.com/api/v2/addresses/${EVM}/tokens`]: { items: [] },
+      [`https://arbitrum.blockscout.com/api/v2/addresses/${EVM}`]: { coin_balance: "0", exchange_rate: "2500" },
+      [`https://polygon.blockscout.com/api/v2/addresses/${EVM}/tokens`]: { items: [] },
+      [`https://polygon.blockscout.com/api/v2/addresses/${EVM}`]: { coin_balance: "0", exchange_rate: "1" },
+      [`https://explorer.optimism.io/api/v2/addresses/${EVM}`]: { coin_balance: "1000000000000000000", exchange_rate: "2500" },
+      "https://api.fluid.instadapp.io/": { data: [] },
+    };
+
+    // 1. Conflicting duplicate rows across reputation levels ("ok" vs null) drop the token and flag partial in either input order.
+    for (const items of [
+      [
+        { value: "250000000", token: { address_hash: CONFLICT, symbol: "USDC", name: "USD Coin", decimals: "6", exchange_rate: "1", reputation: "ok" } },
+        { value: "250000000", token: { address_hash: CONFLICT, symbol: "USDC", name: "Spoofed Coin", decimals: "6", exchange_rate: "10", reputation: null } },
+      ],
+      [
+        { value: "250000000", token: { address_hash: CONFLICT, symbol: "USDC", name: "Spoofed Coin", decimals: "6", exchange_rate: "10", reputation: null } },
+        { value: "250000000", token: { address_hash: CONFLICT, symbol: "USDC", name: "USD Coin", decimals: "6", exchange_rate: "1", reputation: "ok" } },
+      ],
+    ]) {
+      const snap = await fetchPublicWallet(
+        EVM, "evm",
+        fake({ [`https://explorer.optimism.io/api/v2/addresses/${EVM}/tokens`]: { items }, ...emptyOthers }),
+        1000,
+        chainRpc({ [CONFLICT]: 250_000_000n }, { decimals: { [CONFLICT]: 6n } }),
+      );
+      expect(snap.tokens.map((t) => [t.symbol, t.valueUsd])).toEqual([["ETH", 2500]]);
+      expect(snap.tokenFailedChains).toContain("optimism");
+      expect(snap.partial).toBe(true);
+    }
+
+    // 2. Zero-balance token whose on-chain decimals() reverts still flags the chain partial.
+    const zeroBadDec = await fetchPublicWallet(
+      EVM, "evm",
+      fake({
+        [`https://explorer.optimism.io/api/v2/addresses/${EVM}/tokens`]: { items: [
+          { value: "250000000", token: { address_hash: STALE, symbol: "WEETH", name: "Wrapped eETH", decimals: "18", exchange_rate: "1811.41", reputation: "ok" } },
+        ] },
+        ...emptyOthers,
+      }),
+      1000,
+      chainRpc({ [STALE]: 0n }, { decimals: { [STALE]: null } }),
+    );
+    expect(zeroBadDec.tokens.map((t) => [t.symbol, t.valueUsd])).toEqual([["ETH", 2500]]);
+    expect(zeroBadDec.tokenFailedChains).toContain("optimism");
+    expect(zeroBadDec.partial).toBe(true);
+
+    // 3. Non-array token list and priced malformed row (missing both address and symbol) keep native ETH and flag partial.
+    const nonArrayPage = await fetchPublicWallet(
+      EVM, "evm",
+      fake({ [`https://explorer.optimism.io/api/v2/addresses/${EVM}/tokens`]: { items: "not-an-array" }, ...emptyOthers }),
+      1000,
+      chainRpc({}, {}),
+    );
+    expect(nonArrayPage.tokens.map((t) => [t.symbol, t.valueUsd])).toEqual([["ETH", 2500]]);
+    expect(nonArrayPage.tokenFailedChains).toContain("optimism");
+    expect(nonArrayPage.partial).toBe(true);
+
+    const malformedRow = await fetchPublicWallet(
+      EVM, "evm",
+      fake({
+        [`https://explorer.optimism.io/api/v2/addresses/${EVM}/tokens`]: { items: [
+          { value: "250000000", token: { exchange_rate: "1", reputation: "ok" } },
+        ] },
+        ...emptyOthers,
+      }),
+      1000,
+      chainRpc({}, {}),
+    );
+    expect(malformedRow.tokens.map((t) => [t.symbol, t.valueUsd])).toEqual([["ETH", 2500]]);
+    expect(malformedRow.tokenFailedChains).toContain("optimism");
+    expect(malformedRow.partial).toBe(true);
+
+    // 4. Calling fetchPublicWallet without an RPC callback fails closed: keeps native ETH, drops unverified ERC-20s, and flags partial.
+    const noRpc = await fetchPublicWallet(
+      EVM, "evm",
+      fake({
+        [`https://explorer.optimism.io/api/v2/addresses/${EVM}/tokens`]: { items: [
+          { value: "2000320999999999488", token: { address_hash: STALE, symbol: "WEETH", name: "Wrapped eETH", decimals: "18", exchange_rate: "1811.41", reputation: "ok" } },
+        ] },
+        ...emptyOthers,
+      }),
+      1000,
+    );
+    expect(noRpc.tokens.map((t) => [t.chain, t.symbol, t.valueUsd])).toEqual([["optimism", "ETH", 2500]]);
+    expect(noRpc.tokenFailedChains).toContain("optimism");
+    expect(noRpc.failedChains).toContain("optimism");
+    expect(noRpc.partial).toBe(true);
   });
 });

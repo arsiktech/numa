@@ -177,6 +177,31 @@ describe("tokens without the explorer", () => {
     const badDec = await fallbackTokens(BASE, OWNER, badDecimalsCall, get);
     expect(badDec.failed).toBe(true);
     expect(badDec.tokens.map((t) => [t.symbol, t.quantity, t.valueUsd])).toEqual([["ETH", "1", 2500]]);
+
+    // Zero-balance token whose on-chain decimals() reverts also flags the chain failed.
+    const zeroBadDecCall: Call = async (_rpc, to, data) => {
+      expect(to).toBe(MULTICALL);
+      return multicallAnswer(data, (t, d) => {
+        if (d.startsWith("0x4d2301cc")) return ret(10n ** 18n);
+        if (d.startsWith("0x70a08231")) return ret(0);
+        if (d === "0x313ce567") return t === usdc ? null : ret(18);
+        return null;
+      });
+    };
+    const zeroBadDec = await fallbackTokens(BASE, OWNER, zeroBadDecCall, get);
+    expect(zeroBadDec.failed).toBe(true);
+    expect(zeroBadDec.tokens.map((t) => [t.symbol, t.quantity, t.valueUsd])).toEqual([["ETH", "1", 2500]]);
+
+    // DefiLlama price outage keeps the on-chain native ETH quantity as unpriced and marks the chain failed/partial.
+    const okRpc: Call = async (_rpc, to, data) => multicallAnswer(data, (_t, d) => (d.startsWith("0x4d2301cc") ? ret(10n ** 18n) : d === "0x313ce567" ? ret(18) : ret(0)));
+    const priceDown = await fallbackTokens(BASE, OWNER, okRpc, async () => { throw new Error("HTTP 503"); });
+    expect(priceDown.failed).toBe(true);
+    expect(priceDown.tokens).toEqual([expect.objectContaining({ id: "base:native", symbol: "ETH", quantity: "1" })]);
+    expect(priceDown.tokens[0].valueUsd).toBeUndefined();
+
+    const priceMissing = await fallbackTokens(BASE, OWNER, okRpc, async () => ({ coins: {} }));
+    expect(priceMissing.tokens).toEqual([expect.objectContaining({ id: "base:native", symbol: "ETH", quantity: "1" })]);
+    expect(priceMissing.tokens[0].valueUsd).toBeUndefined();
   });
 
   it("falls back per chain when the explorer is down, and says which chains", async () => {
@@ -265,6 +290,30 @@ describe("ether.fi Cash and Fluid", () => {
       await expect(etherfiHeldTokens(SAFE, held(10n ** 18n), llama())).rejects.toThrow();
       const unreadable: Call = async (rpc, to, data) => (to === MULTICALL ? multicallAnswer(data, () => null) : held(1n)(rpc, to, data));
       await expect(etherfiHeldTokens(SAFE, unreadable, llama(1))).rejects.toThrow();
+    });
+
+    it("uses on-chain decimals() instead of DefiLlama decimals and flags invalid on-chain decimals as partial", async () => {
+      const wrongLlamaDecimals: Get = async () => ({
+        coins: { [`optimism:${WNVDAX}`]: { price: 150, decimals: 6, symbol: "wNVDAx" } },
+      });
+      const out = await etherfiHeldTokens(SAFE, held(10n ** 18n), wrongLlamaDecimals);
+      expect(out).toEqual([expect.objectContaining({ symbol: "wNVDAx", quantity: "1", priceUsd: 150, valueUsd: 150 })]);
+
+      const invalidDecimals: Call = async (rpc, to, data) => (to === MULTICALL
+        ? multicallAnswer(data, (t, d) => (d.startsWith("0x70a08231") ? ret(t === WNVDAX ? 10n ** 18n : 0n) : d.startsWith("0x313ce567") ? ret(256) : null))
+        : held(10n ** 18n)(rpc, to, data));
+      await expect(etherfiHeldTokens(SAFE, invalidDecimals, wrongLlamaDecimals)).rejects.toThrow();
+
+      const get: Get = async (url) => {
+        if (url.startsWith("https://coins.llama.fi/")) return wrongLlamaDecimals(url);
+        if (url.includes("/addresses/") && url.endsWith("/tokens?type=ERC-20")) return { items: [] };
+        if (url.includes("/addresses/")) return { coin_balance: "0" };
+        throw new Error("unexpected " + url);
+      };
+      const partialSnap = await fetchPublicWallet(SAFE, "evm", get, 1000, invalidDecimals);
+      expect(partialSnap.tokens.some((t) => t.symbol === "wNVDAx")).toBe(false);
+      expect(partialSnap.defiFailedChains).toContain("optimism");
+      expect(partialSnap.partial).toBe(true);
     });
 
     it("adds it to the wallet's value once, and flags Optimism as incomplete when it can't be read", async () => {

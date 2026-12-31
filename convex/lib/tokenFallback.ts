@@ -67,28 +67,47 @@ export async function fallbackTokens(chain: Chain, owner: string, call: Call, ge
   if (nativeRaw > 0n) held.push({ token: NATIVE, raw: nativeRaw, decimals: 18 });
   for (let i = 0; i < listed.length; i++) {
     const raw = firstWord(results[1 + i * 2]);
-    if (raw === null) { failed = true; continue; }
-    if (raw === 0n) continue;
     const dec = firstWord(results[1 + i * 2 + 1]);
-    if (dec === null || dec > 36n) { failed = true; continue; }
+    if (raw === null || dec === null || dec > 36n) { failed = true; continue; }
+    if (raw === 0n) continue;
     held.push({ token: listed[i], raw, decimals: Number(dec) });
   }
   if (!held.length) return { tokens: [], failed };
-  const body = (await get(`https://coins.llama.fi/prices/current/${held.map((h) => `${chain.id}:${h.token.toLowerCase()}`).join(",")}`)) as { coins?: Record<string, { price?: number; decimals?: number; symbol?: string }> };
-  if (!body?.coins || typeof body.coins !== "object") throw new Error("bad response");
+  const makeNative = (raw: bigint, price?: number): WalletToken => {
+    const quantity = formatUnits(raw.toString(), 18);
+    const base: WalletToken = { id: `${chain.id}:native`, chain: chain.id, chainName: chain.name, symbol: chain.coin, name: chain.coinName, quantity, verified: true, suspectedSpam: false };
+    return price === undefined ? base : { ...base, priceUsd: price, valueUsd: round(Number(quantity) * price) };
+  };
+  let coins: Record<string, { price?: number; decimals?: number; symbol?: string }> | null = null;
+  try {
+    const body = (await get(`https://coins.llama.fi/prices/current/${held.map((h) => `${chain.id}:${h.token.toLowerCase()}`).join(",")}`)) as { coins?: Record<string, { price?: number; decimals?: number; symbol?: string }> };
+    if (body?.coins && typeof body.coins === "object") coins = body.coins;
+  } catch { /* keep unpriced native balance below and mark chain failed */ }
+  if (!coins) {
+    const native = held.find((h) => h.token === NATIVE);
+    return { tokens: native ? [makeNative(native.raw)] : [], failed: true };
+  }
   const out: WalletToken[] = [];
   for (const h of held) {
-    const p = body.coins[`${chain.id}:${h.token.toLowerCase()}`];
-    if (!p || typeof p.price !== "number" || !Number.isFinite(p.price) || p.price <= 0) continue;
     const native = h.token === NATIVE;
+    const p = Object.entries(coins).find(([k]) => k.toLowerCase() === `${chain.id}:${h.token.toLowerCase()}`)?.[1];
+    const price = p && typeof p.price === "number" && Number.isFinite(p.price) && p.price > 0 ? p.price : undefined;
+    if (price === undefined) {
+      if (native) out.push(makeNative(h.raw));
+      continue;
+    }
+    if (native) {
+      const token = makeNative(h.raw, price);
+      if (token.valueUsd !== undefined && Number.isFinite(token.valueUsd) && token.valueUsd >= MIN_TOKEN_USD) out.push(token);
+      continue;
+    }
     const quantity = formatUnits(h.raw.toString(), h.decimals);
-    const valueUsd = round(Number(quantity) * p.price);
+    const valueUsd = round(Number(quantity) * price);
     if (!Number.isFinite(valueUsd) || valueUsd < MIN_TOKEN_USD) continue;
     out.push({
-      id: native ? `${chain.id}:native` : `${chain.id}:${h.token.toLowerCase()}`, chain: chain.id, chainName: chain.name,
-      ...(native ? {} : { tokenAddress: h.token.toLowerCase() }),
-      symbol: native ? chain.coin : String(p.symbol ?? "?").slice(0, 24), name: native ? chain.coinName : String(p.symbol ?? "?").slice(0, 80),
-      quantity, priceUsd: p.price, valueUsd, verified: true, suspectedSpam: false,
+      id: `${chain.id}:${h.token.toLowerCase()}`, chain: chain.id, chainName: chain.name, tokenAddress: h.token.toLowerCase(),
+      symbol: String(p?.symbol ?? "?").slice(0, 24), name: String(p?.symbol ?? "?").slice(0, 80),
+      quantity, priceUsd: price, valueUsd, verified: true, suspectedSpam: false,
     });
   }
   return { tokens: out.sort((a, b) => (b.valueUsd ?? 0) - (a.valueUsd ?? 0)), failed };
