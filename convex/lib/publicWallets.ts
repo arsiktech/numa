@@ -62,8 +62,6 @@ export type PublicWalletSnapshot = {
   tokenFailedChains: string[];
   /** Chains whose explorer was down, so only their main tokens were read from the chain itself. */
   tokenFallbackChains: string[];
-  /** EVM chains whose stored token rows were verified on-chain (safe to carry forward across a transient RPC outage). */
-  tokenVerifiedChains: string[];
   defiFailedChains: string[];
   tokensFetchedAt: number;
   defiFetchedAt?: number;
@@ -143,7 +141,7 @@ async function bitcoin(address: string, get: Get): Promise<WalletToken[]> {
 }
 
 type EvmChain = (typeof EVM_CHAIN_LIST)[number] & { hosts: readonly string[]; nftApi?: string };
-type IndexedToken = { token: WalletToken; decimals?: number; native?: boolean };
+type IndexedToken = { token: WalletToken; rawValue?: string; indexerDecimals?: number; native?: boolean };
 const EVM_ADDRESS = /^0x[0-9a-f]{40}$/i;
 
 async function evmChain(chain: EvmChain, address: string, get: Get): Promise<IndexedToken[]> {
@@ -165,32 +163,30 @@ async function evmChain(chain: EvmChain, address: string, get: Get): Promise<Ind
     if (isAaveToken(t.symbol, String(t.name ?? ""))) continue;
     const price = num(t.exchange_rate);
     if (price === undefined) continue; // No market price: almost always spam, and never counted.
+    if (!/^\d+$/.test(item.value) || BigInt(item.value) === 0n) continue;
     const rawDecimals = t.decimals === null || t.decimals === undefined || t.decimals === "" ? undefined : Number(t.decimals);
-    const decimals = rawDecimals !== undefined && Number.isInteger(rawDecimals) && rawDecimals >= 0 && rawDecimals <= 36 ? rawDecimals : undefined;
-    const base = {
-      id: `${chain.id}:${String(t.address_hash ?? t.symbol).toLowerCase()}`, chain: chain.id, chainName: chain.name,
-      tokenAddress: typeof t.address_hash === "string" ? t.address_hash.toLowerCase() : undefined,
-      symbol: t.symbol.slice(0, 24), name: String(t.name ?? t.symbol).slice(0, 80), verified: t.reputation === "ok", suspectedSpam: false,
-    };
-    if (decimals === undefined) {
-      // Do not guess 18 when explorer decimals are missing; let on-chain decimals() resolve non-zero rows.
-      if (!/^\d+$/.test(item.value) || BigInt(item.value) === 0n) continue;
-      tokens.push({ token: { ...base, quantity: "0", priceUsd: price }, decimals: undefined });
-      continue;
-    }
-    let quantity: string;
-    try { quantity = formatUnits(item.value, decimals); } catch { continue; }
-    const token = priced({ ...base, quantity }, price);
-    if ((token.valueUsd ?? 0) >= MIN_TOKEN_USD) tokens.push({ token, decimals });
+    const indexerDecimals = rawDecimals !== undefined && Number.isInteger(rawDecimals) && rawDecimals >= 0 && rawDecimals <= 36 ? rawDecimals : undefined;
+    // Do not filter by explorer decimals or $1 here: on-chain balanceOf() and decimals() decide the real value.
+    tokens.push({
+      token: {
+        id: `${chain.id}:${String(t.address_hash ?? t.symbol).toLowerCase()}`, chain: chain.id, chainName: chain.name,
+        tokenAddress: typeof t.address_hash === "string" ? t.address_hash.toLowerCase() : undefined,
+        symbol: t.symbol.slice(0, 24), name: String(t.name ?? t.symbol).slice(0, 80), quantity: "0", priceUsd: price,
+        verified: t.reputation === "ok", suspectedSpam: false,
+      },
+      rawValue: item.value,
+      indexerDecimals,
+    });
   }
-  tokens.sort((a, b) => (b.token.valueUsd ?? 0) - (a.token.valueUsd ?? 0));
   return [...out, ...tokens];
 }
 
 /**
- * Checks every indexer-reported ERC-20 balance (and decimals) against `balanceOf(address)` and
- * `decimals()` on the chain itself in one Multicall3 request, keyed by chain + contract + holder.
+ * Verifies every indexer-reported ERC-20 balance and decimals directly against `balanceOf(address)`
+ * and `decimals()` on the chain in one Multicall3 request, keyed by chain + contract + holder.
  * Explorers and token indexers can keep stale balances or wrong decimals; the chain is the authority.
+ * An invalid/unreadable `decimals()`, reverting/short `balanceOf()`, malformed contract address, or
+ * conflicting duplicate price marks the chain failed rather than guessing from explorer metadata.
  */
 async function verifyErc20Balances(
   chain: EvmChain,
@@ -198,53 +194,71 @@ async function verifyErc20Balances(
   items: IndexedToken[],
   call: Call | undefined,
   nativeFirst: boolean,
-): Promise<{ tokens: WalletToken[]; verified: boolean; incomplete: boolean }> {
+): Promise<{ tokens: WalletToken[]; failed: boolean }> {
   const native = items.filter((i) => i.native).map((i) => i.token);
-  const byContract = new Map<string, number>();
-  const erc20: IndexedToken[] = [];
+  const byContract = new Map<string, { item: IndexedToken; conflict: boolean }>();
+  const unaddressable: IndexedToken[] = [];
+  let failed = false;
   for (const item of items) {
     if (item.native) continue;
     const key = item.token.tokenAddress?.toLowerCase();
-    if (key) {
-      const existing = byContract.get(key);
-      if (existing !== undefined) {
-        if (!erc20[existing].token.verified && item.token.verified) erc20[existing] = item;
-        continue;
-      }
-      byContract.set(key, erc20.length);
+    if (!key || (call && !EVM_ADDRESS.test(key))) {
+      if (call) failed = true;
+      else unaddressable.push(item);
+      continue;
     }
-    erc20.push(item);
+    const existing = byContract.get(key);
+    if (!existing) {
+      byContract.set(key, { item, conflict: false });
+      continue;
+    }
+    if (item.token.verified && !existing.item.token.verified) {
+      byContract.set(key, { item, conflict: false });
+    } else if (
+      item.token.verified === existing.item.token.verified &&
+      (item.token.priceUsd !== existing.item.token.priceUsd || (!call && (item.indexerDecimals !== existing.item.indexerDecimals || item.rawValue !== existing.item.rawValue)))
+    ) {
+      existing.conflict = true;
+    }
+  }
+  const candidates: IndexedToken[] = [];
+  for (const entry of byContract.values()) {
+    if (entry.conflict) failed = true;
+    else candidates.push(entry.item);
   }
   let verified: WalletToken[];
-  let incomplete = false;
   if (!call) {
-    verified = erc20.filter((i) => i.decimals !== undefined).map((i) => i.token);
-    if (erc20.some((i) => i.decimals === undefined)) incomplete = true;
-  } else if (!erc20.length) {
+    verified = [];
+    for (const item of [...candidates, ...unaddressable]) {
+      if (item.indexerDecimals === undefined || !item.rawValue || item.token.priceUsd === undefined) { failed = true; continue; }
+      const quantity = formatUnits(item.rawValue, item.indexerDecimals);
+      const valueUsd = round(Number(quantity) * item.token.priceUsd);
+      if (Number.isFinite(valueUsd) && valueUsd >= MIN_TOKEN_USD) verified.push({ ...item.token, quantity, valueUsd });
+    }
+  } else if (!candidates.length) {
     verified = [];
   } else {
-    const addressable: IndexedToken[] = [];
-    for (const item of erc20) {
-      if (typeof item.token.tokenAddress === "string" && EVM_ADDRESS.test(item.token.tokenAddress)) addressable.push(item);
-      else incomplete = true;
+    let results: Array<string | null>;
+    try {
+      results = await multicall(call, chain.rpc, candidates.flatMap((i) => [
+        { to: i.token.tokenAddress!, data: "0x70a08231" + pad(address) }, // balanceOf
+        { to: i.token.tokenAddress!, data: "0x313ce567" }, // decimals()
+      ]));
+      if (results.length !== candidates.length * 2) throw new Error("bad response");
+    } catch {
+      // RPC verification failed: keep any native balance already read, never count unverified ERC-20s, and mark the chain failed.
+      return { tokens: native, failed: true };
     }
-    const results = addressable.length
-      ? await multicall(call, chain.rpc, addressable.flatMap((i) => [
-          { to: i.token.tokenAddress!, data: "0x70a08231" + pad(address) }, // balanceOf
-          { to: i.token.tokenAddress!, data: "0x313ce567" }, // decimals()
-        ]))
-      : [];
-    if (results.length !== addressable.length * 2) throw new Error("bad response");
     verified = [];
-    for (let i = 0; i < addressable.length; i++) {
+    for (let i = 0; i < candidates.length; i++) {
       const raw = firstWord(results[i * 2]);
-      if (raw === null) { incomplete = true; continue; }
+      if (raw === null) { failed = true; continue; }
       if (raw === 0n) continue;
       const chainDecimals = firstWord(results[i * 2 + 1]);
-      const decimals = chainDecimals !== null && chainDecimals <= 36n ? Number(chainDecimals) : addressable[i].decimals;
-      const { token } = addressable[i];
-      if (decimals === undefined || token.priceUsd === undefined) { incomplete = true; continue; }
-      const quantity = formatUnits(raw.toString(), decimals);
+      if (chainDecimals === null || chainDecimals > 36n) { failed = true; continue; }
+      const { token } = candidates[i];
+      if (token.priceUsd === undefined) { failed = true; continue; }
+      const quantity = formatUnits(raw.toString(), Number(chainDecimals));
       const valueUsd = round(Number(quantity) * token.priceUsd);
       if (Number.isFinite(valueUsd) && valueUsd >= MIN_TOKEN_USD) verified.push({ ...token, quantity, valueUsd });
     }
@@ -252,7 +266,7 @@ async function verifyErc20Balances(
   const tokens = nativeFirst
     ? (verified.sort((a, b) => (b.valueUsd ?? 0) - (a.valueUsd ?? 0)), [...native, ...verified.slice(0, MAX_TOKENS_PER_CHAIN)])
     : [...native, ...verified].sort((a, b) => (b.valueUsd ?? 0) - (a.valueUsd ?? 0)).slice(0, MAX_TOKENS_PER_CHAIN);
-  return { tokens, verified: Boolean(call), incomplete };
+  return { tokens, failed };
 }
 
 /** Aave, Compound and pools on one chain, before pool and Compound tokens are priced. */
@@ -266,8 +280,8 @@ async function evmDefi(chain: EvmChain, address: string, call: Call, get: Get): 
   return { aave, drafts, priced: fluid, incomplete };
 }
 
-/** A chain's tokens from its explorer (verified against on-chain balanceOf), or, when the explorer is down, its main tokens from the chain. */
-async function evmTokens(chain: EvmChain, address: string, get: Get, call?: Call, post?: Post, alchemyKey?: string): Promise<{ tokens: WalletToken[]; fallback: boolean; verified: boolean; incomplete: boolean }> {
+/** A chain's tokens from its explorer (verified against on-chain balanceOf and decimals), or, when the explorer is down, its main tokens from the chain. */
+async function evmTokens(chain: EvmChain, address: string, get: Get, call?: Call, post?: Post, alchemyKey?: string): Promise<{ tokens: WalletToken[]; fallback: boolean; failed: boolean }> {
   let indexed: { items: IndexedToken[]; nativeFirst: boolean } | null = null;
   try {
     indexed = { items: await evmChain(chain, address, get), nativeFirst: true };
@@ -277,7 +291,7 @@ async function evmTokens(chain: EvmChain, address: string, get: Get, call?: Call
     }
     if (!indexed) {
       if (!call) throw error;
-      return { tokens: await fallbackTokens(chain, address, call, get), fallback: true, verified: true, incomplete: false };
+      return { tokens: await fallbackTokens(chain, address, call, get), fallback: true, failed: false };
     }
   }
   const checked = await verifyErc20Balances(chain, address, indexed.items, call, indexed.nativeFirst);
@@ -296,23 +310,38 @@ async function alchemyTokens(chain: EvmChain, address: string, key: string, post
     if (!Array.isArray(body?.data?.tokens)) throw new Error("bad response");
     for (const t of body.data.tokens) {
       const native = !t.tokenAddress;
-      const symbol = native ? chain.coin : t.tokenMetadata?.symbol, decimals = native ? 18 : t.tokenMetadata?.decimals;
+      const symbol = native ? chain.coin : t.tokenMetadata?.symbol;
       const price = num(t.tokenPrices?.find((p) => p.currency === "usd")?.value);
-      if (!symbol || typeof decimals !== "number" || price === undefined || !/^0x[0-9a-f]+$/i.test(t.tokenBalance ?? "")) continue; // Unpriced: almost always spam.
+      if (!symbol || price === undefined || !/^0x[0-9a-f]+$/i.test(t.tokenBalance ?? "")) continue; // Unpriced: almost always spam.
       if (!native && isAaveToken(symbol, String(t.tokenMetadata?.name ?? ""))) continue;
-      let quantity: string;
-      try { quantity = formatUnits(BigInt(t.tokenBalance!).toString(), decimals); } catch { continue; }
-      const token = priced({
-        id: native ? `${chain.id}:native` : `${chain.id}:${t.tokenAddress!.toLowerCase()}`, chain: chain.id, chainName: chain.name,
-        ...(native ? {} : { tokenAddress: t.tokenAddress!.toLowerCase() }),
-        symbol: symbol.slice(0, 24), name: native ? chain.coinName : String(t.tokenMetadata?.name ?? symbol).slice(0, 80), quantity, verified: true, suspectedSpam: false,
-      }, price);
-      if ((token.valueUsd ?? 0) >= MIN_TOKEN_USD) tokens.push(native ? { token, native: true } : { token, decimals });
+      const raw = BigInt(t.tokenBalance!);
+      if (raw === 0n) continue;
+      if (native) {
+        const token = priced({
+          id: `${chain.id}:native`, chain: chain.id, chainName: chain.name, symbol: symbol.slice(0, 24), name: chain.coinName,
+          quantity: formatUnits(raw.toString(), 18), verified: true, suspectedSpam: false,
+        }, price);
+        if ((token.valueUsd ?? 0) >= MIN_TOKEN_USD) tokens.push({ token, native: true });
+        continue;
+      }
+      const d = t.tokenMetadata?.decimals;
+      const indexerDecimals = typeof d === "number" && Number.isInteger(d) && d >= 0 && d <= 36 ? d : undefined;
+      // Keep ERC-20s even when Alchemy omits decimals; on-chain balanceOf() and decimals() decide the real value.
+      tokens.push({
+        token: {
+          id: `${chain.id}:${t.tokenAddress!.toLowerCase()}`, chain: chain.id, chainName: chain.name,
+          tokenAddress: t.tokenAddress!.toLowerCase(), symbol: symbol.slice(0, 24),
+          name: String(t.tokenMetadata?.name ?? symbol).slice(0, 80), quantity: "0", priceUsd: price,
+          verified: true, suspectedSpam: false,
+        },
+        rawValue: raw.toString(),
+        indexerDecimals,
+      });
     }
     pageKey = body.data.pageKey ?? undefined;
     if (!pageKey) break;
   }
-  return tokens.sort((a, b) => (b.token.valueUsd ?? 0) - (a.token.valueUsd ?? 0));
+  return tokens;
 }
 
 /** Optional server keys that fill in what a public explorer won't serve. */
@@ -332,7 +361,7 @@ export async function fetchPublicWallet(address: string, addressType: "bitcoin" 
   // Tokens and DeFi positions are read separately: a chain whose explorer is down still counts
   // its lending and pools, and the part that failed is named, never counted as zero.
   const tokenJobs = addressType === "bitcoin"
-    ? [{ id: "bitcoin", run: async () => ({ tokens: await bitcoin(address, get), fallback: false, verified: false, incomplete: false }) }]
+    ? [{ id: "bitcoin", run: async () => ({ tokens: await bitcoin(address, get), fallback: false, failed: false }) }]
     : EVM_CHAINS.map((chain) => ({ id: chain.id, run: () => evmTokens(chain, address, get, call, post, alchemyKey) }));
   const defiJobs = addressType === "evm" && call
     ? EVM_CHAINS.map((chain) => ({ id: chain.id, run: () => evmDefi(chain, address, call, get) }))
@@ -348,16 +377,13 @@ export async function fetchPublicWallet(address: string, addressType: "bitcoin" 
   const defiPositions: DefiPosition[] = [];
   const tokenFailedChains: string[] = [];
   const tokenFallbackChains: string[] = [];
-  const tokenVerifiedChains: string[] = [];
-  let tokenIncomplete = false;
   const defiFailed = new Set<string>();
   const drafts: Draft[] = [];
   tokenResults.forEach((r, i) => {
     if (r.status === "rejected") { tokenFailedChains.push(tokenJobs[i].id); return; }
     tokens.push(...r.value.tokens);
     if (r.value.fallback) tokenFallbackChains.push(tokenJobs[i].id);
-    if (r.value.verified) tokenVerifiedChains.push(tokenJobs[i].id);
-    if (r.value.incomplete) tokenIncomplete = true;
+    if (r.value.failed) tokenFailedChains.push(tokenJobs[i].id);
   });
   defiResults.forEach((r, i) => {
     if (r.status === "rejected") { defiFailed.add(defiJobs[i].id); return; }
@@ -391,56 +417,23 @@ export async function fetchPublicWallet(address: string, addressType: "bitcoin" 
   const unpriced = tokens.some((t) => t.valueUsd === undefined && Number(t.quantity) > 0);
   return {
     provider: "public", addressType, tokenValueUsd, defiValueUsd, debtValueUsd, totalValueUsd: round(tokenValueUsd + defiValueUsd - debtValueUsd),
-    tokens, defiPositions, chains, failedChains, tokenFailedChains, tokenFallbackChains, tokenVerifiedChains, defiFailedChains, tokensFetchedAt: now, defiFetchedAt: defiJobs.length ? now : undefined, updatedAt: now,
-    partial: failedChains.length > 0 || tokenFallbackChains.length > 0 || tokenIncomplete || unpriced,
+    tokens, defiPositions, chains, failedChains, tokenFailedChains, tokenFallbackChains, defiFailedChains, tokensFetchedAt: now, defiFetchedAt: defiJobs.length ? now : undefined, updatedAt: now,
+    partial: failedChains.length > 0 || tokenFallbackChains.length > 0 || unpriced,
   };
 }
 
 /**
- * Keeps the last on-chain-verified token rows for any chain whose token read or verification
- * failed during this refresh, so a temporary RPC outage neither wipes real holdings from net
- * worth nor resurrects unverified balances from pre-verification snapshots. `tokenFailedChains`,
- * `failedChains`, and `partial` stay unchanged so the staleness remains visible.
+ * True when an incoming public snapshot failed on-chain token verification on any chain or
+ * regressed a previously full chain onto the fixed fallback list. In that case `saveSnapshot`
+ * keeps the wallet's previous coherent snapshot whole (marking it `partial: true`) rather than
+ * mixing rows from different reads, dropping holdings, or fabricating daily earnings.
  */
-export function preserveVerifiedTokens<T extends {
-  provider: "moralis" | "public";
-  addressType: "bitcoin" | "evm" | "solana";
-  tokenValueUsd: number;
-  defiValueUsd: number;
-  debtValueUsd: number;
-  totalValueUsd: number;
-  tokens: WalletToken[];
-  defiPositions: Array<{ chain: string; positionAddress?: string }>;
-  tokenFailedChains?: string[];
-  tokenVerifiedChains?: string[];
-  partial: boolean;
-}>(previous: {
-  provider: "moralis" | "public";
-  addressType: "bitcoin" | "evm" | "solana";
-  tokens: WalletToken[];
-  tokenVerifiedChains?: string[];
-} | undefined, next: T): T {
-  if (next.provider !== "public" || !next.tokenFailedChains?.length) return next;
-  if (!previous || previous.provider !== "public" || previous.addressType !== next.addressType) return next;
-  const prevVerified = new Set(previous.tokenVerifiedChains ?? []);
-  const restore = new Set(next.tokenFailedChains.filter((chain) => prevVerified.has(chain)));
-  if (!restore.size) return next;
-  const existingIds = new Set(next.tokens.map((t) => t.id.toLowerCase()));
-  const inDefi = new Set(next.defiPositions.filter((p) => p.positionAddress).map((p) => `${p.chain}:${p.positionAddress!.toLowerCase()}`));
-  const kept = previous.tokens.filter((t) =>
-    restore.has(t.chain)
-    && !existingIds.has(t.id.toLowerCase())
-    && (!t.tokenAddress || !inDefi.has(`${t.chain}:${t.tokenAddress.toLowerCase()}`)),
-  );
-  const tokens = [...next.tokens, ...kept];
-  const tokenValueUsd = round(tokens.reduce((sum, t) => sum + (t.valueUsd ?? 0), 0));
-  const tokenVerifiedChains = [...new Set([...(next.tokenVerifiedChains ?? []), ...restore])];
-  return {
-    ...next,
-    tokens,
-    tokenValueUsd,
-    totalValueUsd: round(tokenValueUsd + next.defiValueUsd - next.debtValueUsd),
-    tokenVerifiedChains,
-    partial: true,
-  };
+export function shouldKeepPreviousSnapshot(
+  previous: { tokenFallbackChains?: string[] },
+  next: { provider: "moralis" | "public"; tokenFailedChains?: string[]; tokenFallbackChains?: string[] },
+): boolean {
+  if (next.provider !== "public") return false;
+  if ((next.tokenFailedChains?.length ?? 0) > 0) return true;
+  const prevFallback = new Set(previous.tokenFallbackChains ?? []);
+  return (next.tokenFallbackChains ?? []).some((chain) => !prevFallback.has(chain));
 }

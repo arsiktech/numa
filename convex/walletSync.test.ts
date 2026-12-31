@@ -9,7 +9,8 @@ import { saveSnapshot } from "./walletSync";
 
 const EVM = "0x3304e22ddaa22bcdc5fca2269b418046ae7b566a";
 const STALE = "0x1111111111111111111111111111111111111111";
-const USDC = "0x2222222222222222222222222222222222222222";
+const CUSTOM = "0x2222222222222222222222222222222222222222";
+const WSTETH = "0x3333333333333333333333333333333333333333";
 const word = (n: bigint | number | string) => (typeof n === "string" ? n.replace(/^0x/, "").padStart(64, "0") : (BigInt(n) < 0n ? 2n ** 256n + BigInt(n) : BigInt(n)).toString(16).padStart(64, "0"));
 const ret = (...xs: Array<bigint | number | string>) => "0x" + xs.map(word).join("");
 const ZERO6 = "0x" + word(0n).repeat(6);
@@ -49,109 +50,139 @@ function seedWallet(label: string) {
 }
 
 describe("walletSync.saveSnapshot verification-outage protection", () => {
-  const explorer = fake({
+  const allOtherChainsEmpty = {
     [`https://eth.blockscout.com/api/v2/addresses/${EVM}/tokens`]: { items: [] },
     [`https://eth.blockscout.com/api/v2/addresses/${EVM}`]: { coin_balance: "0", exchange_rate: "2500" },
-    [`https://explorer.optimism.io/api/v2/addresses/${EVM}/tokens`]: { items: [
-      { value: "2000320999999999488", token: { address_hash: STALE, symbol: "WEETH", name: "Wrapped eETH", decimals: "18", exchange_rate: "1811.41", reputation: "ok" } },
-      { value: "250000000", token: { address_hash: USDC, symbol: "USDC", name: "USD Coin", decimals: "6", exchange_rate: "1", reputation: "ok" } },
-    ] },
-    [`https://explorer.optimism.io/api/v2/addresses/${EVM}`]: { coin_balance: "1000000000000000000", exchange_rate: "2500" },
+    [`https://base.blockscout.com/api/v2/addresses/${EVM}/tokens`]: { items: [] },
+    [`https://base.blockscout.com/api/v2/addresses/${EVM}`]: { coin_balance: "0", exchange_rate: "2500" },
+    [`https://arbitrum.blockscout.com/api/v2/addresses/${EVM}/tokens`]: { items: [] },
+    [`https://arbitrum.blockscout.com/api/v2/addresses/${EVM}`]: { coin_balance: "0", exchange_rate: "2500" },
+    [`https://polygon.blockscout.com/api/v2/addresses/${EVM}/tokens`]: { items: [] },
+    [`https://polygon.blockscout.com/api/v2/addresses/${EVM}`]: { coin_balance: "0", exchange_rate: "2500" },
     "https://api.fluid.instadapp.io/": { data: [] },
+  };
+
+  const optimismExplorer = (ethWei = "1000000000000000000", failExplorer = false) => fake({
+    ...(failExplorer
+      ? { "https://explorer.optimism.io/": new Error("HTTP 403") }
+      : {
+          [`https://explorer.optimism.io/api/v2/addresses/${EVM}/tokens`]: { items: [
+            { value: "2000320999999999488", token: { address_hash: STALE, symbol: "WEETH", name: "Wrapped eETH", decimals: "18", exchange_rate: "1811.41", reputation: "ok" } },
+            { value: "250000000", token: { address_hash: CUSTOM, symbol: "CUSTOM", name: "Custom Token", decimals: "6", exchange_rate: "1", reputation: "ok" } },
+            { value: "1000000000000000000", token: { address_hash: WSTETH, symbol: "wstETH", name: "Wrapped stETH", decimals: "18", exchange_rate: "3000", reputation: "ok" } },
+          ] },
+          [`https://explorer.optimism.io/api/v2/addresses/${EVM}`]: { coin_balance: ethWei, exchange_rate: "2500" },
+        }),
+    "https://coins.llama.fi/": { coins: { "optimism:0x0000000000000000000000000000000000000000": { price: 2500, decimals: 18, symbol: "ETH" } } },
+    ...allOtherChainsEmpty,
   });
 
-  const rpc = (balances: Record<string, bigint>, failOptimism = false): Call => async (url, to, data) => {
+  const rpc = (
+    balances: Record<string, bigint | null>,
+    opts: { failOptimism?: boolean; nativeWei?: bigint } = {},
+  ): Call => async (url, to, data) => {
     if (to === MULTICALL && url.includes("optimism")) {
-      if (failOptimism) throw new Error("rpc down");
+      if (opts.failOptimism) throw new Error("rpc down");
       return multicallAnswer(data, (target, calldata) => {
         const sel = calldata.slice(0, 10);
         const addr = target.toLowerCase();
-        if (sel === "0x70a08231") return addr in balances ? ret(balances[addr]) : null;
-        if (sel === "0x313ce567") return addr === STALE ? ret(18n) : addr === USDC ? ret(6n) : null;
+        if (sel === "0x4d2301cc") return ret(opts.nativeWei ?? 0n);
+        if (sel === "0x70a08231") {
+          const val = balances[addr];
+          return val === null || val === undefined ? (addr in balances ? null : ret(0n)) : ret(val);
+        }
+        if (sel === "0x313ce567") return addr === CUSTOM ? ret(6n) : ret(18n);
         return null;
       });
     }
     return ZERO6;
   };
 
-  it("preserves last on-chain-verified chain tokens through a Multicall3 RPC outage without dropping net worth or resurrecting stale WEETH", async () => {
+  it("keeps the previous snapshot whole across RPC outages, short balanceOf reads, and fallback regressions without false DeFi earnings or advancing updatedAt", async () => {
     const { f, add } = seedWallet("Verified");
     const added = await add();
     const walletId = typeof added === "string" ? added : added.id;
     f.signIn(null);
 
-    // Tick 1: healthy verified refresh ($2,500 ETH + $250 USDC = $2,750; stale WEETH dropped).
-    const healthy = await fetchPublicWallet(EVM, "evm", explorer, 1000, rpc({ [STALE]: 0x6f3f9ab5afn, [USDC]: 250_000_000n }));
-    await f.call(saveSnapshot, { walletId, snapshot: healthy });
+    const day1 = Date.UTC(2026, 11, 30, 23, 0, 0);
+    const day2a = Date.UTC(2026, 11, 31, 0, 30, 0);
+    const day2b = Date.UTC(2026, 11, 31, 1, 0, 0);
+    const day2c = Date.UTC(2026, 11, 31, 1, 30, 0);
+    const day2d = Date.UTC(2026, 11, 31, 2, 0, 0);
+    const day2e = Date.UTC(2026, 11, 31, 2, 30, 0);
+
+    // Day 1: healthy verified refresh ($2,500 ETH + $250 CUSTOM + $3,000 wstETH = $5,750; stale WEETH dropped).
+    const healthy = await fetchPublicWallet(EVM, "evm", optimismExplorer(), day1, rpc({ [STALE]: 0x6f3f9ab5afn, [CUSTOM]: 250_000_000n, [WSTETH]: 10n ** 18n }));
+    await f.call(saveSnapshot, { walletId, snapshot: healthy, refs: { ETH: 2500 } });
     const afterHealthy = f.rows.get(walletId);
-    expect(countedWalletCents(afterHealthy, "USD", null)).toEqual({ ownedCents: 275_000, owedCents: 0 });
-    expect(afterHealthy.snapshot.tokens.map((t: { symbol: string }) => t.symbol)).toEqual(["ETH", "USDC"]);
+    expect(countedWalletCents(afterHealthy, "USD", null)).toEqual({ ownedCents: 575_000, owedCents: 0 });
+    expect(afterHealthy.snapshot.tokens.map((t: { symbol: string }) => t.symbol)).toEqual(["ETH", "wstETH", "CUSTOM"]);
+    expect(afterHealthy.snapshot.partial).toBe(false);
+    expect(f.all("defiReadings").map((r: { day: string }) => r.day)).toEqual(["2026-12-30"]);
 
-    // Tick 2: Optimism Multicall3 RPC outage. Net worth must stay $2,750 (not drop to $0) and stay marked partial.
-    const outage1 = await fetchPublicWallet(EVM, "evm", explorer, 2000, rpc({}, true));
-    await f.call(saveSnapshot, { walletId, snapshot: outage1 });
+    // Day 2 tick A: Optimism Multicall3 RPC outage (explorer also reports 0 ETH now).
+    // Previous coherent snapshot stays intact (marked partial: true), updatedAt does not advance, and NO Day 2 defiReading is written with Day 1 values + Day 2 ETH ref!
+    const outage1 = await fetchPublicWallet(EVM, "evm", optimismExplorer("0"), day2a, rpc({}, { failOptimism: true }));
+    await f.call(saveSnapshot, { walletId, snapshot: outage1, refs: { ETH: 2600 } });
     const afterOutage1 = f.rows.get(walletId);
-    expect(countedWalletCents(afterOutage1, "USD", null)).toEqual({ ownedCents: 275_000, owedCents: 0 });
-    expect(afterOutage1.snapshot.tokens.map((t: { chain: string; symbol: string; valueUsd?: number }) => [t.chain, t.symbol, t.valueUsd])).toEqual([
-      ["optimism", "ETH", 2500],
-      ["optimism", "USDC", 250],
-    ]);
-    expect(afterOutage1.snapshot.tokenFailedChains).toContain("optimism");
-    expect(afterOutage1.snapshot.failedChains).toContain("optimism");
+    expect(countedWalletCents(afterOutage1, "USD", null)).toEqual({ ownedCents: 575_000, owedCents: 0 });
+    expect(afterOutage1.snapshot.updatedAt).toBe(day1);
     expect(afterOutage1.snapshot.partial).toBe(true);
+    expect(afterOutage1.snapshot.tokenFailedChains).toEqual([]);
+    expect(f.all("defiReadings").map((r: { day: string }) => r.day)).toEqual(["2026-12-30"]);
 
-    // Tick 3: second consecutive outage still keeps verified holdings and never introduces WEETH.
-    const outage2 = await fetchPublicWallet(EVM, "evm", explorer, 3000, rpc({}, true));
-    await f.call(saveSnapshot, { walletId, snapshot: outage2 });
+    // Day 2 tick B: short/reverting balanceOf on CUSTOM does NOT erase CUSTOM from the saved snapshot.
+    const shortRead = await fetchPublicWallet(EVM, "evm", optimismExplorer(), day2b, rpc({ [STALE]: 0x6f3f9ab5afn, [CUSTOM]: null, [WSTETH]: 10n ** 18n }));
+    await f.call(saveSnapshot, { walletId, snapshot: shortRead, refs: { ETH: 2600 } });
+    const afterShort = f.rows.get(walletId);
+    expect(countedWalletCents(afterShort, "USD", null)).toEqual({ ownedCents: 575_000, owedCents: 0 });
+    expect(afterShort.snapshot.tokens.some((t: { symbol: string }) => t.symbol === "CUSTOM")).toBe(true);
+    expect(afterShort.snapshot.partial).toBe(true);
+
+    // Day 2 tick C: explorer fails -> fallbackTokens (fixed list without CUSTOM) does NOT erase CUSTOM.
+    const fallbackRead = await fetchPublicWallet(EVM, "evm", optimismExplorer("0", true), day2c, rpc({}, { nativeWei: 10n ** 18n }));
+    await f.call(saveSnapshot, { walletId, snapshot: fallbackRead, refs: { ETH: 2600 } });
+    const afterFallback = f.rows.get(walletId);
+    expect(countedWalletCents(afterFallback, "USD", null)).toEqual({ ownedCents: 575_000, owedCents: 0 });
+    expect(afterFallback.snapshot.tokens.some((t: { symbol: string }) => t.symbol === "CUSTOM")).toBe(true);
+    expect(afterFallback.snapshot.partial).toBe(true);
+
+    // Day 2 tick D: subsequent full RPC outage STILL retains Day 1's full verified snapshot (no WEETH).
+    const outage2 = await fetchPublicWallet(EVM, "evm", optimismExplorer(), day2d, rpc({}, { failOptimism: true }));
+    await f.call(saveSnapshot, { walletId, snapshot: outage2, refs: { ETH: 2600 } });
     const afterOutage2 = f.rows.get(walletId);
-    expect(countedWalletCents(afterOutage2, "USD", null)).toEqual({ ownedCents: 275_000, owedCents: 0 });
+    expect(countedWalletCents(afterOutage2, "USD", null)).toEqual({ ownedCents: 575_000, owedCents: 0 });
     expect(afterOutage2.snapshot.tokens.some((t: { symbol: string }) => t.symbol === "WEETH")).toBe(false);
-    expect(afterOutage2.snapshot.partial).toBe(true);
+    expect(afterOutage2.snapshot.updatedAt).toBe(day1);
+    expect(f.all("defiReadings").map((r: { day: string }) => r.day)).toEqual(["2026-12-30"]);
 
-    // Tick 4: RPC recovers after USDC was spent on-chain; snapshot updates cleanly to $2,500.
-    const recovered = await fetchPublicWallet(EVM, "evm", explorer, 4000, rpc({ [STALE]: 0x6f3f9ab5afn, [USDC]: 0n }));
-    await f.call(saveSnapshot, { walletId, snapshot: recovered });
+    // Day 2 tick E: clean verified recovery after CUSTOM was spent on-chain; snapshot updates cleanly and writes Day 2 reading.
+    const recovered = await fetchPublicWallet(EVM, "evm", optimismExplorer(), day2e, rpc({ [STALE]: 0x6f3f9ab5afn, [CUSTOM]: 0n, [WSTETH]: 10n ** 18n }));
+    await f.call(saveSnapshot, { walletId, snapshot: recovered, refs: { ETH: 2600 } });
     const afterRecover = f.rows.get(walletId);
-    expect(countedWalletCents(afterRecover, "USD", null)).toEqual({ ownedCents: 250_000, owedCents: 0 });
-    expect(afterRecover.snapshot.tokens.map((t: { symbol: string }) => t.symbol)).toEqual(["ETH"]);
-    expect(afterRecover.snapshot.tokenFailedChains).not.toContain("optimism");
+    expect(countedWalletCents(afterRecover, "USD", null)).toEqual({ ownedCents: 550_000, owedCents: 0 });
+    expect(afterRecover.snapshot.tokens.map((t: { symbol: string }) => t.symbol)).toEqual(["ETH", "wstETH"]);
+    expect(afterRecover.snapshot.updatedAt).toBe(day2e);
+    expect(afterRecover.snapshot.partial).toBe(false);
+    expect(f.all("defiReadings").map((r: { day: string }) => r.day)).toEqual(["2026-12-30", "2026-12-31"]);
   });
 
-  it("never carries forward unverified tokens from an older pre-verification snapshot during an RPC outage", async () => {
-    const { f, add } = seedWallet("Legacy");
+  it("on a first-ever refresh during an ERC-20 RPC outage, keeps fresh native ETH, never counts unverified ERC-20s, and marks the chain failed", async () => {
+    const { f, add } = seedWallet("BrandNew");
     const added = await add();
     const walletId = typeof added === "string" ? added : added.id;
-    // Seed an older snapshot written before on-chain ERC-20 verification (no tokenVerifiedChains).
-    f.rows.get(walletId).snapshot = {
-      provider: "public",
-      addressType: "evm",
-      tokenValueUsd: 3623.4,
-      defiValueUsd: 0,
-      debtValueUsd: 0,
-      totalValueUsd: 3623.4,
-      tokens: [{
-        id: `optimism:${STALE}`, chain: "optimism", chainName: "Optimism", tokenAddress: STALE,
-        symbol: "WEETH", name: "Wrapped eETH", quantity: "2.000320999999999488", priceUsd: 1811.41, valueUsd: 3623.4,
-        verified: true, suspectedSpam: false,
-      }],
-      defiPositions: [],
-      chains: ["ethereum", "optimism"],
-      failedChains: [],
-      tokenFailedChains: [],
-      tokenFallbackChains: [],
-      defiFailedChains: [],
-      tokensFetchedAt: 500,
-      updatedAt: 500,
-      partial: false,
-    };
     f.signIn(null);
 
-    const outage = await fetchPublicWallet(EVM, "evm", explorer, 1000, rpc({}, true));
-    await f.call(saveSnapshot, { walletId, snapshot: outage });
+    const first = await fetchPublicWallet(EVM, "evm", optimismExplorer(), 1000, rpc({}, { failOptimism: true }));
+    await f.call(saveSnapshot, { walletId, snapshot: first });
     const saved = f.rows.get(walletId);
-    expect(saved.snapshot.tokens).toEqual([]);
-    expect(saved.snapshot.totalValueUsd).toBe(0);
+    expect(countedWalletCents(saved, "USD", null)).toEqual({ ownedCents: 250_000, owedCents: 0 });
+    expect(saved.snapshot.tokens.map((t: { chain: string; symbol: string; valueUsd?: number }) => [t.chain, t.symbol, t.valueUsd])).toEqual([
+      ["optimism", "ETH", 2500],
+    ]);
+    expect(saved.snapshot.tokens.some((t: { symbol: string }) => t.symbol === "WEETH")).toBe(false);
     expect(saved.snapshot.tokenFailedChains).toContain("optimism");
+    expect(saved.snapshot.failedChains).toContain("optimism");
     expect(saved.snapshot.partial).toBe(true);
   });
 });

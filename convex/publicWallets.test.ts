@@ -252,12 +252,15 @@ describe("on-chain verification of ERC-20 token balances", () => {
       [`https://explorer.optimism.io/api/v2/addresses/${EVM}`]: { coin_balance: "0", exchange_rate: "2500" },
       "https://api.fluid.instadapp.io/": { data: [] },
     });
-    const call = chainRpc({ [STALE]: 0x6f3f9ab5afn, [LIVE]: 16_626n, [PARTIAL]: 200_000_000n }, { asked });
+    const call = chainRpc(
+      { [STALE]: 0x6f3f9ab5afn, [LIVE]: 16_626n, [PARTIAL]: 200_000_000n },
+      { asked, decimals: { [STALE]: 18n, [LIVE]: 8n, [PARTIAL]: 6n } },
+    );
     const s = await fetchPublicWallet(EVM, "evm", get, 1000, call);
     expect(asked).toEqual([
       { rpc: "https://optimism-rpc.publicnode.com", to: STALE, holder: HOLDER_ARG },
-      { rpc: "https://optimism-rpc.publicnode.com", to: PARTIAL, holder: HOLDER_ARG },
       { rpc: "https://optimism-rpc.publicnode.com", to: LIVE, holder: HOLDER_ARG },
+      { rpc: "https://optimism-rpc.publicnode.com", to: PARTIAL, holder: HOLDER_ARG },
     ]);
     expect(s.tokens.map((t) => [t.chain, t.tokenAddress, t.symbol, t.quantity, t.valueUsd])).toEqual([
       ["optimism", PARTIAL, "USDC", "200", 200],
@@ -283,7 +286,7 @@ describe("on-chain verification of ERC-20 token balances", () => {
         { tokenAddress: LIVE, tokenBalance: "0x40f2", tokenMetadata: { symbol: "WBTC", decimals: 8, name: "Wrapped BTC" }, tokenPrices: [{ currency: "usd", value: "90000" }] },
       ] } };
     };
-    const call = chainRpc({ [STALE]: 0x6f3f9ab5afn, [LIVE]: 16_626n });
+    const call = chainRpc({ [STALE]: 0x6f3f9ab5afn, [LIVE]: 16_626n }, { decimals: { [STALE]: 18n, [LIVE]: 8n } });
     const s = await fetchPublicWallet(EVM, "evm", get, 1000, call, post, { alchemyKey: "free-key" });
     expect(s.tokens.map((t) => [t.chain, t.tokenAddress, t.symbol, t.quantity, t.valueUsd])).toEqual([
       ["optimism", LIVE, "WBTC", "0.00016626", 14.96],
@@ -313,19 +316,26 @@ describe("on-chain verification of ERC-20 token balances", () => {
     expect(down.failedChains).toContain("optimism");
     expect(down.partial).toBe(true);
 
-    const recovered = await fetchPublicWallet(EVM, "evm", get, 2000, chainRpc({ [STALE]: 0x6f3f9ab5afn, [LIVE]: 16_626n, [REVERTING]: null }));
+    const recovered = await fetchPublicWallet(
+      EVM,
+      "evm",
+      get,
+      2000,
+      chainRpc({ [STALE]: 0x6f3f9ab5afn, [LIVE]: 16_626n, [REVERTING]: null }, { decimals: { [STALE]: 18n, [LIVE]: 8n, [REVERTING]: 18n } }),
+    );
     expect(recovered.tokens.map((t) => [t.chain, t.tokenAddress, t.symbol, t.quantity, t.valueUsd])).toEqual([
       ["optimism", LIVE, "WBTC", "0.00016626", 14.96],
     ]);
     expect(recovered.tokenValueUsd).toBe(14.96);
-    expect(recovered.tokenFailedChains).not.toContain("optimism");
+    expect(recovered.tokenFailedChains).toContain("optimism");
     expect(recovered.partial).toBe(true);
   });
 
-  it("marks the wallet partial when a priced row has a malformed contract address or unreadable decimals, and uses on-chain decimals()", async () => {
+  it("uses on-chain decimals() regardless of wrong or missing explorer/Alchemy decimals, refuses invalid decimals(), and flags conflicting duplicates", async () => {
     const WRONG_DEC = "0x5555555555555555555555555555555555555555";
     const MISSING_DEC = "0x6666666666666666666666666666666666666666";
-    const NO_DEC_ANYWHERE = "0x7777777777777777777777777777777777777777";
+    const BAD_CHAIN_DEC = "0x7777777777777777777777777777777777777777";
+    const CONFLICT = "0x8888888888888888888888888888888888888888";
     const baseRoutes = {
       [`https://eth.blockscout.com/api/v2/addresses/${EVM}/tokens`]: { items: [] },
       [`https://eth.blockscout.com/api/v2/addresses/${EVM}`]: { coin_balance: "0", exchange_rate: "2500" },
@@ -339,13 +349,13 @@ describe("on-chain verification of ERC-20 token balances", () => {
       "https://api.fluid.instadapp.io/": { data: [] },
     };
 
-    // Wrong decimals ("5" instead of 6) and missing decimals (null) are both corrected from on-chain decimals().
+    // Explorer reporting 18 decimals for a 6-decimal $250 USDC (would look like dust pre-RPC) and missing decimals (null) are both resolved via on-chain decimals().
     const decSnap = await fetchPublicWallet(
       EVM,
       "evm",
       fake({
         [`https://explorer.optimism.io/api/v2/addresses/${EVM}/tokens`]: { items: [
-          { value: "250000000", token: { address_hash: WRONG_DEC, symbol: "USDC", name: "USD Coin", decimals: "5", exchange_rate: "1", reputation: "ok" } },
+          { value: "250000000", token: { address_hash: WRONG_DEC, symbol: "USDC", name: "USD Coin", decimals: "18", exchange_rate: "1", reputation: "ok" } },
           { value: "250000000", token: { address_hash: MISSING_DEC, symbol: "USDT", name: "Tether USD", decimals: null, exchange_rate: "1", reputation: "ok" } },
         ] },
         ...baseRoutes,
@@ -361,9 +371,65 @@ describe("on-chain verification of ERC-20 token balances", () => {
       [MISSING_DEC, "USDT", "250", 250],
     ]);
     expect(decSnap.tokenValueUsd).toBe(500);
+    expect(decSnap.tokenFailedChains).toEqual([]);
     expect(decSnap.partial).toBe(false);
 
-    // Malformed contract address or missing decimals on both explorer and chain drops the row and flags partial: true.
+    // Alchemy omitting tokenMetadata.decimals still resolves via on-chain decimals().
+    const alchemyMissingDec = await fetchPublicWallet(
+      EVM,
+      "evm",
+      fake({ "https://explorer.optimism.io/": new Error("HTTP 403"), ...baseRoutes }),
+      1000,
+      chainRpc({ [MISSING_DEC]: 250_000_000n }, { decimals: { [MISSING_DEC]: 6n } }),
+      async (url, body) => {
+        if (url.includes("morpho")) return { data: { ethereum: null, base: null, arbitrum: null, optimism: null, polygon: null }, errors: ["ethereum", "base", "arbitrum", "optimism", "polygon"].map((c) => ({ path: [c], status: "NOT_FOUND" })) };
+        const net = (body as { addresses: Array<{ networks: string[] }> }).addresses[0].networks[0];
+        if (net !== "opt-mainnet") return { data: { pageKey: null, tokens: [] } };
+        return { data: { pageKey: null, tokens: [
+          { tokenAddress: MISSING_DEC, tokenBalance: "0xee6b280", tokenMetadata: { symbol: "USDC", decimals: null, name: "USD Coin" }, tokenPrices: [{ currency: "usd", value: "1" }] },
+        ] } };
+      },
+      { alchemyKey: "free-key" },
+    );
+    expect(alchemyMissingDec.tokens.map((t) => [t.tokenAddress, t.symbol, t.quantity, t.valueUsd])).toEqual([
+      [MISSING_DEC, "USDC", "250", 250],
+    ]);
+    expect(alchemyMissingDec.partial).toBe(false);
+
+    // Invalid (256) or unreadable (null) on-chain decimals() must NOT fall back to explorer decimals; drops token and marks chain failed/partial.
+    const invalidDecSnap = await fetchPublicWallet(
+      EVM,
+      "evm",
+      fake({
+        [`https://explorer.optimism.io/api/v2/addresses/${EVM}/tokens`]: { items: [
+          { value: "250000000", token: { address_hash: BAD_CHAIN_DEC, symbol: "ODD", name: "Invalid Decimals", decimals: "5", exchange_rate: "1", reputation: "ok" } },
+        ] },
+        ...baseRoutes,
+      }),
+      1000,
+      chainRpc({ [BAD_CHAIN_DEC]: 250_000_000n }, { decimals: { [BAD_CHAIN_DEC]: 256n } }),
+    );
+    expect(invalidDecSnap.tokens).toEqual([]);
+    expect(invalidDecSnap.tokenFailedChains).toContain("optimism");
+    expect(invalidDecSnap.partial).toBe(true);
+
+    const unreadableDecSnap = await fetchPublicWallet(
+      EVM,
+      "evm",
+      fake({
+        [`https://explorer.optimism.io/api/v2/addresses/${EVM}/tokens`]: { items: [
+          { value: "250000000", token: { address_hash: BAD_CHAIN_DEC, symbol: "NODEC", name: "No Decimals", decimals: "6", exchange_rate: "1", reputation: "ok" } },
+        ] },
+        ...baseRoutes,
+      }),
+      1000,
+      chainRpc({ [BAD_CHAIN_DEC]: 250_000_000n }, { decimals: { [BAD_CHAIN_DEC]: null } }),
+    );
+    expect(unreadableDecSnap.tokens).toEqual([]);
+    expect(unreadableDecSnap.tokenFailedChains).toContain("optimism");
+    expect(unreadableDecSnap.partial).toBe(true);
+
+    // Malformed contract address, reverting balanceOf, or conflicting duplicate prices drop the row and mark chain failed/partial.
     const malformedSnap = await fetchPublicWallet(
       EVM,
       "evm",
@@ -378,24 +444,9 @@ describe("on-chain verification of ERC-20 token balances", () => {
       chainRpc({ [LIVE]: 16_626n }, { decimals: { [LIVE]: 8n } }),
     );
     expect(malformedSnap.tokens.map((t) => t.symbol)).toEqual(["WBTC"]);
+    expect(malformedSnap.tokenFailedChains).toContain("optimism");
     expect(malformedSnap.partial).toBe(true);
 
-    const noDecSnap = await fetchPublicWallet(
-      EVM,
-      "evm",
-      fake({
-        [`https://explorer.optimism.io/api/v2/addresses/${EVM}/tokens`]: { items: [
-          { value: "250000000", token: { address_hash: NO_DEC_ANYWHERE, symbol: "NODEC", name: "No Decimals", decimals: null, exchange_rate: "1", reputation: "ok" } },
-        ] },
-        ...baseRoutes,
-      }),
-      1000,
-      chainRpc({ [NO_DEC_ANYWHERE]: 250_000_000n }, { decimals: { [NO_DEC_ANYWHERE]: null } }),
-    );
-    expect(noDecSnap.tokens).toEqual([]);
-    expect(noDecSnap.partial).toBe(true);
-
-    // A reverting/unreadable balanceOf on an otherwise healthy wallet drops the row and flags partial: true.
     const revertingSnap = await fetchPublicWallet(
       EVM,
       "evm",
@@ -410,6 +461,24 @@ describe("on-chain verification of ERC-20 token balances", () => {
       chainRpc({ [LIVE]: 16_626n, [REVERTING]: null }, { decimals: { [LIVE]: 8n, [REVERTING]: 18n } }),
     );
     expect(revertingSnap.tokens.map((t) => t.symbol)).toEqual(["WBTC"]);
+    expect(revertingSnap.tokenFailedChains).toContain("optimism");
     expect(revertingSnap.partial).toBe(true);
+
+    const conflictSnap = await fetchPublicWallet(
+      EVM,
+      "evm",
+      fake({
+        [`https://explorer.optimism.io/api/v2/addresses/${EVM}/tokens`]: { items: [
+          { value: "250000000", token: { address_hash: CONFLICT, symbol: "DUP", name: "Duplicate High", decimals: "6", exchange_rate: "10", reputation: "ok" } },
+          { value: "250000000", token: { address_hash: CONFLICT, symbol: "DUP", name: "Duplicate Low", decimals: "6", exchange_rate: "1", reputation: "ok" } },
+        ] },
+        ...baseRoutes,
+      }),
+      1000,
+      chainRpc({ [CONFLICT]: 250_000_000n }, { decimals: { [CONFLICT]: 6n } }),
+    );
+    expect(conflictSnap.tokens).toEqual([]);
+    expect(conflictSnap.tokenFailedChains).toContain("optimism");
+    expect(conflictSnap.partial).toBe(true);
   });
 });
