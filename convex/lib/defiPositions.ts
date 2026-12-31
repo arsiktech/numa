@@ -7,7 +7,7 @@
 
 import { address, explorerGet, firstWord, int, multicall, pad, uint, words } from "./evm";
 import { keccakHex } from "./keccak";
-import type { Call, DefiAsset, DefiPosition, Get, WalletToken } from "./publicWallets";
+import { formatUnits, type Call, type DefiAsset, type DefiPosition, type Get, type WalletToken } from "./publicWallets";
 
 export type Post = (url: string, body: unknown) => Promise<unknown>;
 /** A chain as the readers need it; `host` is its Blockscout explorer. */
@@ -458,9 +458,9 @@ export const ETHERFI_HELD_TOKENS = [
 ] as const;
 
 /**
- * The wrapped stocks an ether.fi Cash Safe holds directly, read with balanceOf and priced by
- * DefiLlama. Only a Safe is asked; a held token with no price throws, so the caller reports the
- * chain as incomplete instead of counting the stock as nothing.
+ * The wrapped stocks an ether.fi Cash Safe holds directly, read with balanceOf and on-chain
+ * decimals(), and priced by DefiLlama. Only a Safe is asked; an unreadable/invalid balance or
+ * decimals, or a held token with no price, throws so the caller reports the chain as partial.
  */
 export async function etherfiHeldTokens(owner: string, call: Call, get: Get): Promise<WalletToken[]> {
   const chain = ETHERFI_CASH.chains[0];
@@ -471,19 +471,27 @@ export async function etherfiHeldTokens(owner: string, call: Call, get: Get): Pr
     { to: t.token, data: "0x70a08231" + pad(owner) }, // balanceOf
     { to: t.token, data: "0x313ce567" }, // decimals()
   ]));
+  if (results.length !== ETHERFI_HELD_TOKENS.length * 2) throw new Error("bad response");
   const held = ETHERFI_HELD_TOKENS.map((t, i) => ({ t, raw: firstWord(results[i * 2]), decimals: firstWord(results[i * 2 + 1]) }));
-  // A token that answered nothing may simply be unreadable right now; that is a failed read, not an empty one.
-  if (held.some((h) => h.raw === null || h.decimals === null)) throw new Error("bad response");
+  // A token that answered nothing or invalid decimals (>36) may be unreadable right now; that is a failed read, not an empty one.
+  if (held.some((h) => h.raw === null || h.decimals === null || h.decimals > 36n)) throw new Error("bad response");
   const owned = held.filter((h) => h.raw! > 0n);
+  if (!owned.length) return [];
+  const keys = owned.map((h) => `${chain.id}:${h.t.token}`);
+  const body = (await get(`https://coins.llama.fi/prices/current/${keys.join(",")}`)) as { coins?: Record<string, { price?: unknown }> };
+  if (!body?.coins || typeof body.coins !== "object") throw new Error("no price");
   const out: WalletToken[] = [];
   for (const h of owned) {
-    const priced = await priceLegs(chain.id, [{ token: h.t.token, raw: Number(h.raw) }], get);
-    if (!priced) throw new Error("no price");
-    if (!priced.length) continue; // Dust under a cent.
-    const qty = Number(h.raw) / 10 ** Number(h.decimals), usd = priced[0].valueUsd;
+    const c = Object.entries(body.coins).find(([k]) => k.toLowerCase() === `${chain.id}:${h.t.token}`)?.[1];
+    const price = typeof c?.price === "number" && Number.isFinite(c.price) && c.price > 0 ? c.price : undefined;
+    if (price === undefined) throw new Error("no price");
+    const exact = formatUnits(h.raw!.toString(), Number(h.decimals!));
+    const qty = Number(exact);
+    const usd = round(qty * price);
+    if (!Number.isFinite(usd) || usd < 0.01) continue; // Dust under a cent.
     out.push({
       id: `${chain.id}:${h.t.token}`, chain: chain.id, chainName: chain.name, tokenAddress: h.t.token, symbol: h.t.symbol, name: h.t.name,
-      quantity: priced[0].quantity ?? String(qty), priceUsd: usd / qty, valueUsd: usd, verified: true, suspectedSpam: false,
+      quantity: String(Number(qty.toPrecision(12))), priceUsd: price, valueUsd: usd, verified: true, suspectedSpam: false,
     });
   }
   return out;
