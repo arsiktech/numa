@@ -169,7 +169,7 @@ function countAssertionsInText(text) {
 
 function isInsideSkipIfCall(scannedLines, lineIdx) {
   let depth = 0;
-  for (let i = lineIdx; i >= 0; i -= 1) {
+  for (let i = lineIdx - 1; i >= 0; i -= 1) {
     const code = scannedLines[i].code;
     for (let j = code.length - 1; j >= 0; j -= 1) {
       const ch = code[j];
