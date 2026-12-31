@@ -3,10 +3,39 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no, viewport-fit=cover" />
-    <title>Home · Numa Pro</title>
+    <title>Numa Pro — Track money.</title>
     <meta name="description" content="Net worth, cash flow and what needs you, on every device." />
-    <meta property="og:title" content="Home · Numa Pro" />
+    <link rel="canonical" href="https://numaworth.com/" />
+    <meta property="og:title" content="Numa Pro — Track money." />
     <meta property="og:description" content="Net worth, cash flow and what needs you, on every device." />
+    <meta property="og:url" content="https://numaworth.com/" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebSite",
+            "name": "Numa Pro",
+            "url": "https://numaworth.com/",
+            "description": "Net worth, cash flow and what needs you, on every device."
+          },
+          {
+            "@type": "SoftwareApplication",
+            "name": "Numa Pro",
+            "url": "https://numaworth.com/",
+            "applicationCategory": "FinanceApplication",
+            "operatingSystem": "Web, iOS, Android",
+            "description": "Personal capital for spending, multi-currency cash flow, net worth, goals, holdings, read-only public wallets, and AI drafts grounded in portfolio data.",
+            "offers": {
+              "@type": "Offer",
+              "price": "0",
+              "priceCurrency": "EUR",
+              "description": "Numa Pro is free. No card required."
+            }
+          }
+        ]
+      }
+    </script>
     <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#000000" />
     <meta name="theme-color" media="(prefers-color-scheme: light)" content="#FFFFFF" />
     <meta name="apple-mobile-web-app-title" content="Numa Pro" />
@@ -42,7 +71,7 @@
       }
       #root :is(input, textarea):focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
       #numa-startup { box-sizing: border-box; position: fixed; inset: 0; overflow: auto; background: #fff; color: #0B0B0C; font-family: system-ui, sans-serif; font-size: 16px; line-height: 1.5; padding: 32px 24px; z-index: 9999; }
-      #numa-startup section { max-width: 420px; margin: 8vh auto; }
+      #numa-startup section { max-width: 720px; margin: 6vh auto 48px; }
       #numa-startup .mark { font-family: system-ui, sans-serif; font-weight: 800; font-size: 28px; letter-spacing: -0.03em; }
       #numa-startup .pro { display: inline-block; margin-left: 8px; padding: 2px 6px; border-radius: 6px; background: #0B0B0C; color: #F4F4F1; font-size: 12px; letter-spacing: 0.06em; vertical-align: 4px; }
       #numa-startup h1 { font-family: system-ui, sans-serif; font-weight: 300; font-size: 54px; line-height: 1; letter-spacing: -0.02em; margin: 24px 0 16px; }
@@ -68,12 +97,20 @@
     <main id="numa-startup">
       <section>
         <p class="mark">numa<span class="pro">PRO</span></p>
-        <h1>Opening Numa Pro…</h1>
+        <h1>Numa Pro tracks net worth and cash flow</h1>
         <!-- Moves while the app downloads, so a slow connection does not look like a hang. -->
         <div class="bar" aria-hidden="true"></div>
-        <p>Net worth, cash flow and what needs you, on every device.</p>
-        <nav aria-label="Information"><a href="/pricing">Pricing</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/support">Support</a></nav>
-        <p><a href="/">Reload the app</a><!--email_off--><a href="mailto:support@numaworth.com">Contact support</a><!--/email_off--></p>
+        <p>Track money. Net worth, cash flow and what needs you, on every device.</p>
+        <p>Numa Pro is personal capital for spending, multi-currency cash flow, net worth, goals, holdings, read-only public wallets, and AI drafts grounded in portfolio data. Record spending and income, and review net worth. You can explore clearly labelled sample data before creating an account.</p>
+        <h2>What you can keep in one place</h2>
+        <p>Bring cash, savings, investments, crypto, property and other assets together with mortgages, cards, loans and other debts. Net Worth is assets minus liabilities. Monthly cash flow, spending limits, goals and runway sit beside that picture, so everyday spending and the bigger capital view stay connected.</p>
+        <p>Numa Pro focuses on Net Worth, cash flow, and planning without requiring bank logins. It never asks for bank passwords, private keys or seed phrases. Records can come from manual entry, Ask drafts that you review before saving, CSV or spreadsheet import with preview, and read-only public Bitcoin and Ethereum wallets.</p>
+        <h2>Free to start</h2>
+        <p>Numa Pro is free. No card required. We will tell you before introducing a paid plan. Creating an account today does not authorize a payment. You can export your records and request account deletion in Settings.</p>
+        <p>Numa Pro helps you keep and review financial records. It does not hold funds or move money. Demo figures are fictional. Convert EUR and USD with ECB reference rates. Missing values are shown as unknown, never zero.</p>
+        <p>Use the free <a href="/free-tools/net-worth-calculator/">Net Worth Calculator</a> in your browser, read <a href="/pricing">pricing</a>, or <a href="/compare/monarch-alternative/">compare Numa Pro with Monarch and Kubera</a>.</p>
+        <nav aria-label="Information"><a href="/pricing">Pricing</a><a href="/free-tools/net-worth-calculator/">Net Worth Calculator</a><a href="/compare/monarch-alternative/">Compare</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/support">Support</a></nav>
+        <p><a href="/">Open Numa Pro</a><!--email_off--><a href="mailto:support@numaworth.com">Contact support</a><!--/email_off--></p>
       </section>
     </main>
   </body>
