@@ -8,7 +8,7 @@ import { AI_SHARING_VERSION } from "./lib/privacyPolicy";
 
 declare const process: { env: Record<string, string | undefined> };
 
-const DEFAULT_MODEL = "claude-opus-5-5";
+const DEFAULT_MODEL = "claude-opus-5-6";
 
 function cors(request: Request) {
   const origin = request.headers.get("Origin");
